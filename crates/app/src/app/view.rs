@@ -14,15 +14,8 @@ use super::{App, Change, Message, Screen};
 use crate::player::Command;
 use crate::ring::{Glyph, Marquee, Ring};
 use crate::theme::{alpha, size};
+use crate::tokens::{motion, radius};
 use crate::visual::{Backdrop, Halo, Scene};
-
-/// Diameter of the progress ring, and the side of the square around it
-/// that the sound-reactive halo is drawn in.
-const RING: f32 = 280.0;
-const HALO: f32 = 344.0;
-/// The width of one tab in the top bar, and how far a screen rises into place.
-const TAB: f32 = 82.0;
-const RISE: f32 = 14.0;
 
 /// `focus` becomes `Focus`.
 fn capitalised(word: &str) -> String {
@@ -42,7 +35,7 @@ impl App {
             Screen::Stats => self.stats_view(),
         };
         // A screen that was just chosen fades in while rising into place.
-        let rise = (1.0 - self.arrived()) * RISE;
+        let rise = (1.0 - self.arrived()) * motion::RISE;
         let mut page = column![
             self.top_bar(),
             container(screen)
@@ -76,7 +69,6 @@ impl App {
     /// one, and the way into mini mode.
     fn top_bar(&self) -> Element<'_, Message> {
         let look = self.look();
-        const TALL: f32 = 30.0;
         let tab = |label: &'static str, screen: Screen| {
             button(
                 text(label)
@@ -86,16 +78,16 @@ impl App {
                     .height(Length::Fill),
             )
             .padding(0)
-            .width(TAB)
-            .height(TALL)
+            .width(size::TAB)
+            .height(size::TAB_TALL)
             .style(look.tab(self.screen == screen))
             .on_press(Message::Go(screen))
         };
         let glow = pin(container(space())
-            .width(TAB)
-            .height(TALL)
+            .width(size::TAB)
+            .height(size::TAB_TALL)
             .style(look.glow()))
-        .x(self.tab_position() * TAB);
+        .x(self.tab_position() * size::TAB);
         let tabs = container(
             container(stack![
                 glow,
@@ -105,8 +97,8 @@ impl App {
                     tab("Settings", Screen::Settings),
                 ]
             ])
-            .width(3.0 * TAB)
-            .height(TALL),
+            .width(3.0 * size::TAB)
+            .height(size::TAB_TALL),
         )
         .padding(4)
         .style(look.pill());
@@ -119,7 +111,7 @@ impl App {
             ui::symbol(look, Glyph::Small, Some(Message::ToggleMini)),
         ]
         .align_y(Alignment::Center);
-        container(container(bar).max_width(560))
+        container(container(bar).max_width(size::PAGE))
             .center_x(Length::Fill)
             .padding(Padding::from([14.0, size::EDGE]).bottom(6.0))
             .into()
@@ -300,7 +292,7 @@ impl App {
         ]
         .spacing(10)
         .align_x(Alignment::Center);
-        container(page.max_width(560))
+        container(page.max_width(size::PAGE))
             .center_x(Length::Fill)
             .padding(Padding::from([0.0, size::EDGE]).bottom(size::EDGE))
             .into()
@@ -315,7 +307,7 @@ impl App {
             let done = index < state.cycle_progress()
                 || (index == state.cycle_progress() && state.phase.is_break());
             let current = index == state.cycle_progress() && state.phase == Phase::Focus;
-            container(space().width(8).height(8))
+            container(space().width(size::DOT).height(size::DOT))
                 .style(move |_| container::Style {
                     background: Some(Background::Color(if done {
                         look.accent
@@ -325,7 +317,7 @@ impl App {
                         alpha(look.text, 0.14)
                     })),
                     border: Border {
-                        radius: 4.0.into(),
+                        radius: (size::DOT / 2.0).into(),
                         ..Border::default()
                     },
                     ..container::Style::default()
@@ -361,17 +353,20 @@ impl App {
             time: self.time(),
             look,
         })
-        .width(RING)
-        .height(RING);
+        .width(size::RING)
+        .height(size::RING);
         let halo: Element<'_, Message> = if self.settings().visual == Visual::Off {
-            space().width(HALO).height(HALO).into()
+            space().width(size::HALO).height(size::HALO).into()
         } else {
-            shader(Halo(self.scene())).width(HALO).height(HALO).into()
+            shader(Halo(self.scene()))
+                .width(size::HALO)
+                .height(size::HALO)
+                .into()
         };
         stack![
             halo,
-            container(ring).center(HALO),
-            container(clock).center(HALO)
+            container(ring).center(size::HALO),
+            container(clock).center(size::HALO)
         ]
         .into()
     }
@@ -394,19 +389,18 @@ impl App {
             );
         }
 
-        const ART: f32 = 48.0;
         let art: Element<'_, Message> = match &self.artwork {
             Some(handle) => image(handle.clone())
-                .width(ART)
-                .height(ART)
-                .border_radius(14)
+                .width(size::ART)
+                .height(size::ART)
+                .border_radius(radius::SMALL)
                 .opacity(look.text.a)
                 .into(),
-            None => container(space().width(ART).height(ART))
+            None => container(space().width(size::ART).height(size::ART))
                 .style(move |_| container::Style {
                     background: Some(Background::Color(alpha(look.accent, 0.25))),
                     border: Border {
-                        radius: 14.0.into(),
+                        radius: radius::SMALL.into(),
                         ..Border::default()
                     },
                     ..container::Style::default()
@@ -497,7 +491,7 @@ impl App {
         .height(size::CONTROL);
 
         let mut strip = row![
-            ui::digits(&state.display_time(), 28.0, look.text),
+            ui::digits(&state.display_time(), size::MINI_CLOCK, look.text),
             space().width(4),
             drift,
         ]

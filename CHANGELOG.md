@@ -36,7 +36,7 @@ A complete rewrite as a native desktop app in Rust, with a calmer, friendlier fe
 - Opening the app never starts the clock; a session left running when it closed is wrapped up and kept
 - Playlists are set by pasting a Spotify link instead of choosing from a list, and switching asks the Spotify app to open the link
 - Export and import are one JSON file each way
-- Keyboard shortcuts: Space starts or moves on, S wraps up, M toggles mini mode, P plays or pauses, N skips
+- Keyboard shortcuts can be changed in Settings; by default Space starts or moves on, S wraps up, M toggles mini mode, P plays or pauses, N skips
 - Day-to-day work is committed to `staging`; only releases go through a pull request into `main`
 
 ### Removed

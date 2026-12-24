@@ -230,6 +230,102 @@ pub struct Settings {
     pub notifications: bool,
     /// Closing the window keeps the app running in the tray.
     pub close_to_tray: bool,
+    /// The key for each keyboard shortcut.
+    pub shortcuts: Shortcuts,
+}
+
+/// Something a single key press can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    /// Start, or move on to the next phase.
+    StartOrMoveOn,
+    WrapUp,
+    MiniMode,
+    PlayPause,
+    NextTrack,
+}
+
+impl Shortcut {
+    pub const ALL: [Shortcut; 5] = [
+        Shortcut::StartOrMoveOn,
+        Shortcut::WrapUp,
+        Shortcut::MiniMode,
+        Shortcut::PlayPause,
+        Shortcut::NextTrack,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Shortcut::StartOrMoveOn => "Start or move on",
+            Shortcut::WrapUp => "Wrap up",
+            Shortcut::MiniMode => "Mini mode",
+            Shortcut::PlayPause => "Play or pause",
+            Shortcut::NextTrack => "Next track",
+        }
+    }
+}
+
+/// The key for each [`Shortcut`], by name: `Space`, `Enter`, or one
+/// character in upper case.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Shortcuts {
+    pub start_or_move_on: String,
+    pub wrap_up: String,
+    pub mini_mode: String,
+    pub play_pause: String,
+    pub next_track: String,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            start_or_move_on: "Space".into(),
+            wrap_up: "S".into(),
+            mini_mode: "M".into(),
+            play_pause: "P".into(),
+            next_track: "N".into(),
+        }
+    }
+}
+
+impl Shortcuts {
+    pub fn key(&self, shortcut: Shortcut) -> &str {
+        match shortcut {
+            Shortcut::StartOrMoveOn => &self.start_or_move_on,
+            Shortcut::WrapUp => &self.wrap_up,
+            Shortcut::MiniMode => &self.mini_mode,
+            Shortcut::PlayPause => &self.play_pause,
+            Shortcut::NextTrack => &self.next_track,
+        }
+    }
+
+    fn slot(&mut self, shortcut: Shortcut) -> &mut String {
+        match shortcut {
+            Shortcut::StartOrMoveOn => &mut self.start_or_move_on,
+            Shortcut::WrapUp => &mut self.wrap_up,
+            Shortcut::MiniMode => &mut self.mini_mode,
+            Shortcut::PlayPause => &mut self.play_pause,
+            Shortcut::NextTrack => &mut self.next_track,
+        }
+    }
+
+    /// What `key` does, if anything.
+    pub fn action(&self, key: &str) -> Option<Shortcut> {
+        Shortcut::ALL
+            .into_iter()
+            .find(|shortcut| self.key(*shortcut) == key)
+    }
+
+    /// Gives `shortcut` the key `key`. A shortcut that already had that key
+    /// takes the old one in exchange, so no two ever share.
+    pub fn bind(&mut self, shortcut: Shortcut, key: &str) {
+        let old = self.key(shortcut).to_string();
+        if let Some(other) = self.action(key) {
+            *self.slot(other) = old;
+        }
+        *self.slot(shortcut) = key.to_string();
+    }
 }
 
 impl Default for Settings {
@@ -250,6 +346,7 @@ impl Default for Settings {
             appearance: Appearance::Dark,
             notifications: true,
             close_to_tray: true,
+            shortcuts: Shortcuts::default(),
         }
     }
 }
@@ -327,5 +424,17 @@ mod tests {
         let settings = Settings::default();
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+    }
+
+    #[test]
+    fn rebinding_a_shortcut_swaps_rather_than_shares() {
+        let mut keys = Shortcuts::default();
+        assert_eq!(keys.action("Space"), Some(Shortcut::StartOrMoveOn));
+        keys.bind(Shortcut::WrapUp, "Space");
+        assert_eq!(keys.action("Space"), Some(Shortcut::WrapUp));
+        assert_eq!(keys.action("S"), Some(Shortcut::StartOrMoveOn));
+        keys.bind(Shortcut::NextTrack, "J");
+        assert_eq!(keys.action("N"), None);
+        assert_eq!(keys.action("J"), Some(Shortcut::NextTrack));
     }
 }

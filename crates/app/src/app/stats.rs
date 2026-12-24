@@ -108,7 +108,7 @@ impl App {
         .align_y(Alignment::Center);
 
         // The window is the only thing that sets the width here.
-        let width = (self.normal_size.width.min(560.0 + 2.0 * size::EDGE)
+        let width = (self.normal_size.width.min(size::PAGE + 2.0 * size::EDGE)
             - 2.0 * size::EDGE
             - 2.0 * size::CARD)
             .max(200.0);
@@ -131,7 +131,7 @@ impl App {
 
         let mut page = column![today_card, calendar]
             .spacing(size::EDGE)
-            .max_width(560);
+            .max_width(size::PAGE);
 
         if held.active_days == 0 {
             page = page.push(
@@ -148,7 +148,7 @@ impl App {
                     space().width(Length::Fill),
                     ui::value(look, amount)
                 ]
-                .height(30)
+                .height(size::FACT)
                 .align_y(Alignment::Center)
                 .into()
             };

@@ -49,7 +49,7 @@ The app talks to the Spotify desktop app through Windows, the same way your keyb
 | N     | Next track                               |
 | Esc   | Back to the timer, or leave mini mode    |
 
-Shortcuts work when the window has focus and you are not typing in a field.
+These are the defaults; change any of them under **Settings → Shortcuts** (Esc stays as it is). Shortcuts work when the window has focus and you are not typing in a field.
 
 ## Your data
 

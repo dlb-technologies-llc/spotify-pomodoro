@@ -51,11 +51,11 @@ pub fn push<'a>(look: Look, label: &'a str, kind: Kind) -> Button<'a, Message> {
 /// The main action on the timer screen, and the quiet one beside it: the
 /// only buttons allowed to be taller than the rest.
 pub fn hero<'a>(look: Look, label: &'a str, kind: Kind) -> Button<'a, Message> {
-    let words = text(label).size(16).font(MEDIUM);
+    let words = text(label).size(size::HEADING).font(MEDIUM);
     match kind {
         Kind::Main => button(words.center().width(Length::Fill).height(Length::Fill))
             .padding(0)
-            .width(196)
+            .width(size::HERO_WIDE)
             .height(size::HERO)
             .style(look.primary_button()),
         _ => button(container(words).center_y(Length::Fill))
@@ -67,7 +67,6 @@ pub fn hero<'a>(look: Look, label: &'a str, kind: Kind) -> Button<'a, Message> {
 
 /// A round button holding one symbol. `None` shows it but turns it off.
 pub fn symbol<'a>(look: Look, glyph: Glyph, message: Option<Message>) -> Element<'a, Message> {
-    const SYMBOL: f32 = 12.0;
     button(
         canvas(Icon {
             glyph,
@@ -77,10 +76,10 @@ pub fn symbol<'a>(look: Look, glyph: Glyph, message: Option<Message>) -> Element
                 alpha(look.muted, 0.4)
             },
         })
-        .width(SYMBOL)
-        .height(SYMBOL),
+        .width(size::SYMBOL)
+        .height(size::SYMBOL),
     )
-    .padding((size::CONTROL - SYMBOL) / 2.0)
+    .padding((size::CONTROL - size::SYMBOL) / 2.0)
     .style(look.chip(false))
     .on_press_maybe(message)
     .into()
@@ -95,7 +94,7 @@ pub fn number(
     (min, max): (u32, u32),
     change: fn(u32) -> Change,
 ) -> Element<'static, Message> {
-    const SYMBOL: f32 = 10.0;
+    const SYMBOL: f32 = size::SYMBOL - 2.0;
     let nudge = |glyph: Glyph, target: Option<u32>| {
         button(
             canvas(Icon {
@@ -146,7 +145,7 @@ pub fn number(
 /// An on/off switch.
 pub fn switch<'a>(look: Look, on: bool, change: fn(bool) -> Change) -> Element<'a, Message> {
     toggler(on)
-        .size(24)
+        .size(size::SWITCH)
         .style(look.switch())
         .on_toggle(move |value| Message::Change(change(value)))
         .into()

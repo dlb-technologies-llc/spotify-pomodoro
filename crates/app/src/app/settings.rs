@@ -3,7 +3,9 @@
 
 use iced::widget::{column, container, row, scrollable};
 use iced::{Alignment, Element, Length, Padding};
-use pomodoro_core::settings::{AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Visual};
+use pomodoro_core::settings::{
+    AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Shortcut, Visual,
+};
 
 use super::ui::{self, Kind};
 use super::{App, Change, Message};
@@ -237,22 +239,47 @@ impl App {
             ],
         );
 
-        let footer =
-            column![
-            ui::caption(
-                look,
-                "Space starts or moves on, S wraps up, M is mini mode, P plays or pauses, N skips."
-            )
-            .center(),
-            ui::caption(look, concat!("Spotify Pomodoro ", env!("CARGO_PKG_VERSION"))),
-        ]
-            .spacing(4)
-            .width(Length::Fill)
-            .align_x(Alignment::Center);
+        // Each shortcut shows its key; press the key's button, then the new key.
+        let keys = ui::group(
+            look,
+            "Shortcuts",
+            Shortcut::ALL
+                .into_iter()
+                .map(|shortcut| {
+                    let waiting = self.rebinding == Some(shortcut);
+                    ui::line(
+                        look,
+                        shortcut.label(),
+                        if waiting {
+                            ui::push(look, "Press a key", Kind::Chosen)
+                                .on_press(Message::Rebind(None))
+                        } else {
+                            ui::push(look, settings.shortcuts.key(shortcut), Kind::Quiet)
+                                .on_press(Message::Rebind(Some(shortcut)))
+                        },
+                    )
+                })
+                .collect(),
+        );
 
-        let page = column![timer, sounds, music_group, looks, history, app, footer]
-            .spacing(size::EDGE)
-            .max_width(560);
+        let footer = container(ui::caption(
+            look,
+            concat!("Spotify Pomodoro ", env!("CARGO_PKG_VERSION")),
+        ))
+        .center_x(Length::Fill);
+
+        let page = column![
+            timer,
+            sounds,
+            music_group,
+            looks,
+            keys,
+            history,
+            app,
+            footer
+        ]
+        .spacing(size::EDGE)
+        .max_width(size::PAGE);
         scrollable(
             container(page)
                 .center_x(Length::Fill)

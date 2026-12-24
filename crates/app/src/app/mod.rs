@@ -16,7 +16,7 @@ use pomodoro_core::engine::{Effect, Engine};
 use pomodoro_core::export::ExportFile;
 use pomodoro_core::music::MusicCommand;
 use pomodoro_core::settings::{
-    AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Settings, Visual,
+    AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Settings, Shortcut, Visual,
 };
 use pomodoro_core::stats::{Stats, YearStats, compute_stats, year_stats};
 use pomodoro_core::timer::{Phase, Preset, TimerConfig};
@@ -26,16 +26,17 @@ use crate::levels::Levels;
 use crate::player::{self, Player};
 use crate::sound::Sound;
 use crate::theme::Look;
+use crate::tokens::{motion, size};
 use crate::tray::{Tray, TrayAction};
 
 /// The size the window opens at.
-pub const WINDOW_SIZE: Size = Size::new(440.0, 720.0);
-const MIN_SIZE: Size = Size::new(380.0, 620.0);
-const MINI_SIZE: Size = Size::new(480.0, 54.0);
+pub const WINDOW_SIZE: Size = Size::new(size::WINDOW.0, size::WINDOW.1);
+const MIN_SIZE: Size = Size::new(size::WINDOW_MIN.0, size::WINDOW_MIN.1);
+const MINI_SIZE: Size = Size::new(size::WINDOW_MINI.0, size::WINDOW_MINI.1);
 /// How long a newly chosen screen takes to settle into place.
-const ARRIVE: Duration = Duration::from_millis(320);
+const ARRIVE: Duration = Duration::from_millis(motion::ARRIVE_MS);
 /// How long the volume control trusts the hand over what Spotify reports.
-const VOLUME_HOLD: Duration = Duration::from_millis(900);
+const VOLUME_HOLD: Duration = Duration::from_millis(motion::VOLUME_HOLD_MS);
 
 /// How the app was asked to start.
 #[derive(Clone, Debug, Default)]
@@ -83,6 +84,7 @@ pub enum Change {
     Appearance(Appearance),
     Notifications(bool),
     CloseToTray(bool),
+    Shortcut(Shortcut, String),
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +108,8 @@ pub enum Message {
     FocusLink(String),
     BreakLink(String),
     TestChime,
+    /// Wait for the next key press and give it to this shortcut, or stop waiting.
+    Rebind(Option<Shortcut>),
     /// Input that needs no action, such as a half-typed number.
     Ignore,
     /// Open or close the custom timer builder on the timer screen.
@@ -154,6 +158,8 @@ pub struct App {
     volume_hold: Option<(f32, Instant)>,
     /// Where the tab highlight set off from, and when, while a screen arrives.
     arrival: Option<(f32, Instant)>,
+    /// The shortcut waiting for its new key to be pressed.
+    rebinding: Option<Shortcut>,
 
     screenshot: Option<PathBuf>,
     start_mini: bool,
@@ -231,6 +237,7 @@ impl App {
             year_stats: YearStats::default(),
             volume_hold: None,
             arrival: None,
+            rebinding: None,
             screenshot: options.screenshot.clone(),
             start_mini: options.mini,
         };
@@ -311,6 +318,7 @@ impl App {
         self.arrival = Some((from, now));
         self.screen = screen;
         self.builder = builder;
+        self.rebinding = None;
     }
 
     fn settings(&self) -> &Settings {
@@ -440,6 +448,7 @@ impl App {
             Change::Appearance(appearance) => settings.appearance = appearance,
             Change::Notifications(on) => settings.notifications = on,
             Change::CloseToTray(on) => settings.close_to_tray = on,
+            Change::Shortcut(shortcut, key) => settings.shortcuts.bind(shortcut, &key),
         }
         self.save_settings(settings);
     }
@@ -686,6 +695,10 @@ impl App {
                 Task::none()
             }
             Message::Ignore => Task::none(),
+            Message::Rebind(shortcut) => {
+                self.rebinding = shortcut;
+                Task::none()
+            }
             Message::Year(year) => {
                 self.year = year;
                 self.refresh_stats();
@@ -766,23 +779,34 @@ impl App {
 
     fn key(&mut self, key: &keyboard::Key) -> Task<Message> {
         use keyboard::key::Named;
-        match key.as_ref() {
-            keyboard::Key::Named(Named::Space) => self.start_or_skip(),
+        let name = match key.as_ref() {
             keyboard::Key::Named(Named::Escape) => {
-                if self.mini {
+                return if self.rebinding.take().is_some() {
+                    Task::none()
+                } else if self.mini {
                     self.set_mini(false)
                 } else {
                     self.go(Screen::Timer, false);
                     Task::none()
-                }
+                };
             }
-            keyboard::Key::Character("s") => self.update(Message::Stop),
-            keyboard::Key::Character("m") => self.update(Message::ToggleMini),
-            keyboard::Key::Character("p") => {
-                self.update(Message::Player(player::Command::TogglePlay))
-            }
-            keyboard::Key::Character("n") => self.update(Message::Player(player::Command::Next)),
-            _ => Task::none(),
+            keyboard::Key::Named(Named::Space) => "Space".to_string(),
+            keyboard::Key::Named(Named::Enter) => "Enter".to_string(),
+            keyboard::Key::Character(typed) if typed.chars().count() == 1 => typed.to_uppercase(),
+            _ => return Task::none(),
+        };
+        // A shortcut waiting for its new key takes this one.
+        if let Some(shortcut) = self.rebinding.take() {
+            self.apply(Change::Shortcut(shortcut, name));
+            return Task::none();
+        }
+        match self.settings().shortcuts.action(&name) {
+            Some(Shortcut::StartOrMoveOn) => self.start_or_skip(),
+            Some(Shortcut::WrapUp) => self.update(Message::Stop),
+            Some(Shortcut::MiniMode) => self.update(Message::ToggleMini),
+            Some(Shortcut::PlayPause) => self.update(Message::Player(player::Command::TogglePlay)),
+            Some(Shortcut::NextTrack) => self.update(Message::Player(player::Command::Next)),
+            None => Task::none(),
         }
     }
 
@@ -965,6 +989,18 @@ mod tests {
             let _ = fresh.update(Message::Go(screen));
             let _ = fresh.view();
         }
+        // A shortcut takes the next key pressed, and the old key stops working.
+        let _ = fresh.update(Message::Rebind(Some(Shortcut::StartOrMoveOn)));
+        let _ = fresh.view();
+        let _ = fresh.update(Message::Key(keyboard::Key::Character("g".into())));
+        assert_eq!(fresh.settings().shortcuts.start_or_move_on, "G");
+        let _ = fresh.update(Message::Key(keyboard::Key::Named(
+            keyboard::key::Named::Space,
+        )));
+        assert_eq!(fresh.engine.state().phase, Phase::Idle);
+        let _ = fresh.update(Message::Key(keyboard::Key::Character("g".into())));
+        assert_eq!(fresh.engine.state().phase, Phase::Focus);
+        let _ = fresh.update(Message::Stop);
         let _ = fresh.update(Message::Year(2020));
         let _ = fresh.view();
         drop(fresh);

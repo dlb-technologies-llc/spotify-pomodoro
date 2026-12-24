@@ -1,61 +1,14 @@
-//! Colours and widget styles.
+//! Widget styles, built from the values in `tokens.rs`.
 
 use iced::widget::overlay::menu;
 use iced::widget::{button, container, pick_list, slider, text_input, toggler};
-use iced::{Background, Border, Color, Font, Shadow, Theme, Vector, font};
+use iced::{Background, Border, Color, Shadow, Theme, Vector};
 use pomodoro_core::settings::Appearance;
 use pomodoro_core::timer::Phase;
 
-/// One family in three weights carries the whole app: Fredoka, round and
-/// friendly without being babyish.
-const fn fredoka(weight: font::Weight) -> Font {
-    Font {
-        family: font::Family::Name("Fredoka"),
-        weight,
-        ..Font::DEFAULT
-    }
-}
-
-/// The clock and other large numbers.
-pub const LIGHT: Font = fredoka(font::Weight::Light);
-/// Everything that is read.
-pub const REGULAR: Font = fredoka(font::Weight::Normal);
-/// Buttons, headings and values.
-pub const MEDIUM: Font = fredoka(font::Weight::Medium);
-
-/// The sizes every screen shares. Nothing outside this module picks its own.
-pub mod size {
-    /// Notes and captions.
-    pub const CAPTION: f32 = 12.5;
-    /// Labels, buttons and values.
-    pub const BODY: f32 = 14.5;
-    /// Headings above a group.
-    pub const HEADING: f32 = 16.0;
-    /// The one large number on a screen.
-    pub const DISPLAY: f32 = 34.0;
-    /// The clock.
-    pub const CLOCK: f32 = 76.0;
-    /// The height of every button, field and drop-down.
-    pub const CONTROL: f32 = 32.0;
-    /// The height of the one main action on the timer screen.
-    pub const HERO: f32 = 46.0;
-    /// The height of a row holding a label and a control.
-    pub const LINE: f32 = 38.0;
-    /// The width of drop-downs and volume controls, so their edges line up.
-    pub const FIELD: f32 = 156.0;
-    /// Space between the window edge and its contents, and between groups.
-    pub const EDGE: f32 = 18.0;
-    /// Space inside a card.
-    pub const CARD: f32 = 16.0;
-    /// Space between a heading and its card, and between small things.
-    pub const GAP: f32 = 8.0;
-    /// How round a card's corners are. Controls are fully round.
-    pub const ROUND: f32 = 22.0;
-}
-
-pub const fn rgb(hex: u32) -> Color {
-    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
-}
+pub use crate::tokens::font::{LIGHT, MEDIUM, REGULAR};
+pub use crate::tokens::size;
+use crate::tokens::{color, radius, tint};
 
 /// `color` at `a` times its own opacity, so a faded palette stays faded.
 pub fn alpha(color: Color, a: f32) -> Color {
@@ -92,38 +45,21 @@ pub struct Look {
 impl Look {
     pub fn new(appearance: Appearance, phase: Phase) -> Self {
         let dark = appearance == Appearance::Dark;
-        // A night sky with cream ink, or milk paper with plum ink. Focus is
-        // sakura pink, a break is mint, a long break is lilac.
-        let (accent, accent_alt) = match (phase, dark) {
-            (Phase::Idle | Phase::Focus, true) => (rgb(0xFF_9D_BB), rgb(0xFF_C3_8B)),
-            (Phase::Idle | Phase::Focus, false) => (rgb(0xDD_5C_89), rgb(0xE7_93_48)),
-            (Phase::Break, true) => (rgb(0x8D_E4_CF), rgb(0x8F_BF_FF)),
-            (Phase::Break, false) => (rgb(0x2B_97_84), rgb(0x4A_7F_D0)),
-            (Phase::LongBreak, true) => (rgb(0xC5_B3_FF), rgb(0x8D_E4_CF)),
-            (Phase::LongBreak, false) => (rgb(0x7A_5D_D4), rgb(0x2B_97_84)),
+        let palette = if dark { &color::DARK } else { &color::LIGHT };
+        let (accent, accent_alt) = match phase {
+            Phase::Idle | Phase::Focus => palette.focus,
+            Phase::Break => palette.rest,
+            Phase::LongBreak => palette.long_rest,
         };
-        if dark {
-            Self {
-                background: rgb(0x1A_17_30),
-                surface: rgb(0x2A_25_4B),
-                text: rgb(0xF7_EF_E5),
-                muted: rgb(0xAB_A3_C8),
-                accent,
-                accent_alt,
-                danger: rgb(0xFF_8E_8E),
-                dark,
-            }
-        } else {
-            Self {
-                background: rgb(0xFB_F3_EC),
-                surface: rgb(0xFF_FF_FF),
-                text: rgb(0x3A_2E_4D),
-                muted: rgb(0x7B_6F_8E),
-                accent,
-                accent_alt,
-                danger: rgb(0xC2_3B_4A),
-                dark,
-            }
+        Self {
+            background: palette.background,
+            surface: palette.surface,
+            text: palette.ink,
+            muted: palette.muted,
+            accent,
+            accent_alt,
+            danger: palette.danger,
+            dark,
         }
     }
 
@@ -166,12 +102,16 @@ impl Look {
             text_color: Some(self.text),
             background: Some(Background::Color(alpha(
                 self.surface,
-                if self.dark { 0.72 } else { 0.86 },
+                if self.dark {
+                    tint::CARD_DARK
+                } else {
+                    tint::CARD_LIGHT
+                },
             ))),
             border: Border {
                 color: alpha(self.text, 0.08),
                 width: 1.0,
-                radius: size::ROUND.into(),
+                radius: radius::CARD.into(),
             },
             shadow: Shadow::default(),
             snap: false,
@@ -199,16 +139,16 @@ impl Look {
             button::Style {
                 background: Some(Background::Color(base)),
                 text_color: self.ink(if self.dark {
-                    rgb(0x2A_17_30)
+                    color::DARK.on_accent
                 } else {
-                    Color::WHITE
+                    color::LIGHT.on_accent
                 }),
                 border: Border {
-                    radius: 999.0.into(),
+                    radius: radius::PILL.into(),
                     ..Border::default()
                 },
                 shadow: Shadow {
-                    color: alpha(self.accent, 0.30),
+                    color: alpha(self.accent, tint::GLOW),
                     offset: Vector::new(0.0, 4.0),
                     blur_radius: 16.0,
                 },
@@ -222,9 +162,9 @@ impl Look {
         move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let fill = match (selected, hovered) {
-                (true, _) => alpha(self.accent, 0.22),
-                (false, true) => alpha(self.text, 0.10),
-                (false, false) => alpha(self.text, 0.04),
+                (true, _) => alpha(self.accent, tint::CHOSEN),
+                (false, true) => alpha(self.text, tint::HOVER),
+                (false, false) => alpha(self.text, tint::FILL),
             };
             button::Style {
                 background: Some(Background::Color(fill)),
@@ -239,10 +179,10 @@ impl Look {
                     color: if selected {
                         alpha(self.accent, 0.6)
                     } else {
-                        alpha(self.text, 0.12)
+                        alpha(self.text, tint::LINE)
                     },
                     width: 1.0,
-                    radius: 999.0.into(),
+                    radius: radius::PILL.into(),
                 },
                 shadow: Shadow::default(),
                 snap: false,
@@ -256,12 +196,16 @@ impl Look {
             text_color: Some(self.text),
             background: Some(Background::Color(alpha(
                 self.surface,
-                if self.dark { 0.62 } else { 0.80 },
+                if self.dark {
+                    tint::BAR_DARK
+                } else {
+                    tint::BAR_LIGHT
+                },
             ))),
             border: Border {
                 color: alpha(self.text, 0.07),
                 width: 1.0,
-                radius: 999.0.into(),
+                radius: radius::PILL.into(),
             },
             ..container::Style::default()
         }
@@ -276,7 +220,7 @@ impl Look {
                     .then(|| Background::Color(alpha(self.text, 0.07))),
                 text_color: if selected { self.accent } else { self.muted },
                 border: Border {
-                    radius: 999.0.into(),
+                    radius: radius::PILL.into(),
                     ..Border::default()
                 },
                 shadow: Shadow::default(),
@@ -296,14 +240,14 @@ impl Look {
             let track = match (on, hovered) {
                 (true, false) => self.accent,
                 (true, true) => mix(self.accent, self.text, 0.12),
-                (false, false) => alpha(self.text, 0.16),
+                (false, false) => alpha(self.text, tint::TRACK),
                 (false, true) => alpha(self.text, 0.24),
             };
             toggler::Style {
                 background: Background::Color(track),
                 background_border_width: 0.0,
                 background_border_color: Color::TRANSPARENT,
-                foreground: Background::Color(self.ink(Color::WHITE)),
+                foreground: Background::Color(self.ink(color::KNOB)),
                 foreground_border_width: 0.0,
                 foreground_border_color: Color::TRANSPARENT,
                 text_color: Some(self.text),
@@ -315,15 +259,15 @@ impl Look {
 
     pub fn input(self) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
         move |_, status| text_input::Style {
-            background: Background::Color(alpha(self.text, 0.05)),
+            background: Background::Color(alpha(self.text, tint::FILL)),
             border: Border {
                 color: if matches!(status, text_input::Status::Focused { .. }) {
                     self.accent
                 } else {
-                    alpha(self.text, 0.12)
+                    alpha(self.text, tint::LINE)
                 },
                 width: 1.0,
-                radius: 999.0.into(),
+                radius: radius::PILL.into(),
             },
             icon: self.muted,
             placeholder: alpha(self.muted, 0.7),
@@ -339,7 +283,7 @@ impl Look {
                 rail: slider::Rail {
                     backgrounds: (
                         Background::Color(self.accent),
-                        Background::Color(alpha(self.text, 0.14)),
+                        Background::Color(alpha(self.text, tint::TRACK)),
                     ),
                     width: 6.0,
                     border: Border {
@@ -351,7 +295,7 @@ impl Look {
                     shape: slider::HandleShape::Circle {
                         radius: if held { 9.0 } else { 8.0 },
                     },
-                    background: Background::Color(self.ink(Color::WHITE)),
+                    background: Background::Color(self.ink(color::KNOB)),
                     border_width: 2.0,
                     border_color: self.accent,
                 },
@@ -364,11 +308,11 @@ impl Look {
             text_color: self.text,
             placeholder_color: self.muted,
             handle_color: self.muted,
-            background: Background::Color(alpha(self.text, 0.05)),
+            background: Background::Color(alpha(self.text, tint::FILL)),
             border: Border {
-                color: alpha(self.text, 0.12),
+                color: alpha(self.text, tint::LINE),
                 width: 1.0,
-                radius: 999.0.into(),
+                radius: radius::PILL.into(),
             },
         }
     }
@@ -378,9 +322,9 @@ impl Look {
         move |_| menu::Style {
             background: Background::Color(mix(self.surface, self.text, 0.04)),
             border: Border {
-                color: alpha(self.text, 0.12),
+                color: alpha(self.text, tint::LINE),
                 width: 1.0,
-                radius: 14.0.into(),
+                radius: radius::SMALL.into(),
             },
             text_color: self.text,
             selected_text_color: self.accent,
@@ -397,11 +341,11 @@ impl Look {
     pub fn well(self) -> impl Fn(&Theme) -> container::Style {
         move |_| container::Style {
             text_color: Some(self.text),
-            background: Some(Background::Color(alpha(self.text, 0.05))),
+            background: Some(Background::Color(alpha(self.text, tint::FILL))),
             border: Border {
-                color: alpha(self.text, 0.12),
+                color: alpha(self.text, tint::LINE),
                 width: 1.0,
-                radius: 999.0.into(),
+                radius: radius::PILL.into(),
             },
             ..container::Style::default()
         }
@@ -411,10 +355,10 @@ impl Look {
     pub fn flat(self) -> impl Fn(&Theme, button::Status) -> button::Style {
         move |_, status| button::Style {
             background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Background::Color(alpha(self.text, 0.10))),
+                .then(|| Background::Color(alpha(self.text, tint::HOVER))),
             text_color: self.text,
             border: Border {
-                radius: 999.0.into(),
+                radius: radius::PILL.into(),
                 ..Border::default()
             },
             shadow: Shadow::default(),
@@ -437,9 +381,9 @@ impl Look {
     /// The highlight that glides behind the chosen tab.
     pub fn glow(self) -> impl Fn(&Theme) -> container::Style {
         move |_| container::Style {
-            background: Some(Background::Color(alpha(self.accent, 0.24))),
+            background: Some(Background::Color(alpha(self.accent, tint::CHOSEN))),
             border: Border {
-                radius: 999.0.into(),
+                radius: radius::PILL.into(),
                 ..Border::default()
             },
             ..container::Style::default()

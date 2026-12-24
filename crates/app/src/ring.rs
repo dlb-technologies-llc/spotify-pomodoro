@@ -9,6 +9,7 @@ use iced::{Color, Point, Radians, Rectangle, Renderer, Size, Theme, mouse};
 use pomodoro_core::stats::DailyActivity;
 
 use crate::theme::{Look, REGULAR, alpha, mix};
+use crate::tokens::motion;
 
 /// A circular track with an arc showing how much of the phase has passed.
 #[derive(Clone, Copy, Debug)]
@@ -342,9 +343,8 @@ impl<Message> canvas::Program<Message> for Marquee {
             write(&mut frame, 0.0);
         } else {
             // Rest a moment at the start of each lap, then drift.
-            let lap = wide + 48.0;
-            let speed = 32.0;
-            let rest = 1.6;
+            let lap = wide + motion::DRIFT_GAP;
+            let (speed, rest) = (motion::DRIFT, motion::DRIFT_REST);
             let through = (self.time % (lap / speed + rest) - rest).max(0.0) * speed;
             write(&mut frame, -through);
             write(&mut frame, lap - through);

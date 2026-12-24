@@ -11,6 +11,7 @@ mod player;
 mod ring;
 mod sound;
 mod theme;
+mod tokens;
 mod tray;
 mod visual;
 
@@ -125,7 +126,10 @@ fn main() -> iced::Result {
         .exit_on_close_request(false)
         .window(window::Settings {
             size: WINDOW_SIZE,
-            min_size: Some(Size::new(380.0, 620.0)),
+            min_size: Some(Size::new(
+                tokens::size::WINDOW_MIN.0,
+                tokens::size::WINDOW_MIN.1,
+            )),
             icon: window::icon::from_rgba(icon::rgba(icon_size), icon_size, icon_size).ok(),
             ..window::Settings::default()
         })

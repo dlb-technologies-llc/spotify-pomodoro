@@ -52,7 +52,10 @@ The Windows backend controls whatever Spotify is really doing on this PC. Readin
 
 ## Design system
 
-`crates/app/src/app/ui.rs` makes every button, field, switch, row and card, from the sizes in `theme::size`. Screens only arrange them: don't call `button(...)`, pick a text size or set a height in a screen. If a screen needs something new, add it to `ui.rs`. One typeface, Fredoka, in three weights (`theme::LIGHT`, `REGULAR`, `MEDIUM`). The feel is anime-cute but restrained: soft, rounded, no mascots. Motion only answers an action (screens fade and rise in, the tab highlight glides, the mini track name drifts).
+- `crates/app/src/tokens.rs` holds every colour, font, size, radius and timing, like CSS variables in `:root`. It is the only place such a value is written. To change how the app looks, change it there.
+- `theme.rs` turns tokens into widget styles; `app/ui.rs` turns styles into controls (button, field, switch, row, card).
+- Screens only arrange `ui` controls. No hex colours, pixel sizes, font choices or bare `button(...)` in a screen; add a token or a `ui` control instead.
+- The feel is anime-cute but restrained: soft, rounded, no mascots. Motion only answers an action.
 
 ## Tone
 
