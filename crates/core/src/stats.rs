@@ -250,7 +250,7 @@ pub fn history(records: &Records) -> Vec<HistoryEntry> {
             }
         })
         .collect();
-    entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.created_at));
     entries
 }
 
