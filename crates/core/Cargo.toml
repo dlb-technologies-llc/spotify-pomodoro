@@ -1,0 +1,15 @@
+[package]
+name = "pomodoro-core"
+description = "Timer, music rules and statistics for Spotify Pomodoro. No operating-system calls."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

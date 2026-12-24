@@ -1,0 +1,14 @@
+[package]
+name = "spotify-pomodoro"
+description = "A pomodoro timer for your desktop that Spotify follows."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pomodoro-core = { path = "../core" }
+pomodoro-store = { path = "../store" }
+
+[lints]
+workspace = true
