@@ -45,6 +45,24 @@ impl Sound {
     }
 }
 
+/// Opens the output device and plays a chime too quiet to hear, to confirm
+/// that sound works. Returns the device's sample rate.
+pub fn check() -> Result<u32, String> {
+    let mut sink = DeviceSinkBuilder::open_default_sink().map_err(|error| error.to_string())?;
+    sink.log_on_drop(false);
+    let samples = chime(ChimeSound::Bell)
+        .map(|chime| render_chime(&chime, 0.001))
+        .unwrap_or_default();
+    let player = rodio::Player::connect_new(sink.mixer());
+    player.append(SamplesBuffer::new(
+        NonZero::<u16>::MIN,
+        NonZero::new(SAMPLE_RATE).expect("non-zero"),
+        samples,
+    ));
+    thread::sleep(Duration::from_millis(200));
+    Ok(sink.config().sample_rate().get())
+}
+
 fn run(inbox: &mpsc::Receiver<Command>) {
     // The device is opened on first use, so a PC with no speakers still runs.
     let mut device = None;

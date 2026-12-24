@@ -13,7 +13,12 @@ use super::{App, Change, Message, Screen};
 use crate::player::Command;
 use crate::ring::{Glyph, Icon, Ring};
 use crate::theme::{Look, MONO, MONO_LIGHT, alpha};
-use crate::visual::Background as Visuals;
+use crate::visual::{Backdrop, Halo, Scene};
+
+/// Diameter of the progress ring, and the side of the square around it
+/// that the sound-reactive halo is drawn in.
+const RING: f32 = 280.0;
+const HALO: f32 = 344.0;
 
 /// A round button holding one transport symbol.
 fn icon_button<'a>(glyph: Glyph, look: Look, size: f32, message: Message) -> Element<'a, Message> {
@@ -45,17 +50,21 @@ impl App {
         if self.settings().visual == Visual::Off {
             return content.style(look.backdrop()).into();
         }
-        let state = self.engine.state();
-        let background = shader(Visuals {
+        let background = shader(Backdrop(self.scene()))
+            .width(Length::Fill)
+            .height(Length::Fill);
+        stack![background, content].into()
+    }
+
+    /// What the shaders draw from this frame.
+    fn scene(&self) -> Scene {
+        Scene {
             visual: self.settings().visual,
             time: self.time(),
             spectrum: self.levels.get(),
-            progress: state.progress(),
-            look,
-        })
-        .width(Length::Fill)
-        .height(Length::Fill);
-        stack![background, content].into()
+            progress: self.engine.state().progress(),
+            look: self.look(),
+        }
     }
 
     fn timer_view(&self) -> Element<'_, Message> {
@@ -125,16 +134,24 @@ impl App {
         ]
         .spacing(10)
         .align_x(Alignment::Center);
+        // The halo square is larger than the ring so its bars sit just outside it.
+        let dial = canvas(Ring {
+            progress: state.progress(),
+            overtime: state.is_overtime(),
+            time: self.time(),
+            look,
+        })
+        .width(RING)
+        .height(RING);
+        let halo: Element<'_, Message> = if self.settings().visual == Visual::Off {
+            space().width(HALO).height(HALO).into()
+        } else {
+            shader(Halo(self.scene())).width(HALO).height(HALO).into()
+        };
         let ring = stack![
-            canvas(Ring {
-                progress: state.progress(),
-                overtime: state.is_overtime(),
-                time: self.time(),
-                look,
-            })
-            .width(300)
-            .height(300),
-            container(clock).center(300),
+            halo,
+            container(dial).center(HALO),
+            container(clock).center(HALO)
         ];
 
         let label = text_input("What are you working on?", &self.label)
@@ -205,6 +222,7 @@ impl App {
             top,
             space().height(Length::FillPortion(1)),
             ring,
+            space().height(0),
             label,
             controls,
             text(summary).size(13).color(look.muted),

@@ -364,6 +364,7 @@ impl App {
                 switch(look, "Notify when a phase ends", settings.notifications, Change::Notifications),
                 switch(look, "Keep running in the tray when closed", settings.close_to_tray, Change::CloseToTray),
                 setting(look, "Close the app completely", action("Quit", Message::Quit)),
+                text(concat!("Version ", env!("CARGO_PKG_VERSION"))).size(12).color(look.muted).into(),
                 text("Shortcuts: Space starts or moves on, S ends, R restarts the phase, M mini mode, P play or pause, N next track.")
                     .size(12)
                     .color(look.muted)

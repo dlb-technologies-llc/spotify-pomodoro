@@ -4,7 +4,7 @@
 struct Uniforms {
     rect: vec4<f32>,       // x, y, width, height in physical pixels
     params: vec4<f32>,     // time, mode, sound level, timer progress
-    extra: vec4<f32>,      // 1 if the target expects linear colour, running, 0, 0
+    extra: vec4<f32>,      // 1 if the target expects linear colour, 1 on a light background, 0, 0
     color_a: vec4<f32>,
     color_b: vec4<f32>,
     background: vec4<f32>,
@@ -71,74 +71,67 @@ fn aurora(p: vec2<f32>, t: f32, level: f32) -> vec3<f32> {
     return u.color_a.rgb * glow_a + u.color_b.rgb * glow_b;
 }
 
-// Rings spreading out from behind the clock, one per group of bands.
-fn rings(p: vec2<f32>, t: f32, level: f32) -> vec3<f32> {
+// Thin rings just outside the clock, one per pair of bands.
+fn rings(p: vec2<f32>, t: f32) -> vec4<f32> {
     let r = length(p);
     var color = vec3<f32>(0.0);
-    for (var i = 0; i < 6; i++) {
-        let energy = band(i * 2 + 1);
-        let radius = 0.36 + f32(i) * 0.13 + energy * 0.05 + sin(t * 0.4 + f32(i)) * 0.01;
-        let width = 0.004 + energy * 0.018;
-        let line = smoothstep(width, 0.0, abs(r - radius));
-        let tint = mix(u.color_a.rgb, u.color_b.rgb, f32(i) / 5.0);
-        color += tint * line * (0.10 + energy * 0.55);
+    var alpha = 0.0;
+    for (var i = 0; i < 5; i++) {
+        let energy = band(i * 3 + 1);
+        let radius = 0.815 + f32(i) * 0.038 + energy * 0.012 + sin(t * 0.5 + f32(i) * 1.7) * 0.003;
+        let width = 0.004 + energy * 0.010;
+        let line = smoothstep(width, 0.0, abs(r - radius)) * (0.16 + energy * 0.75);
+        color += mix(u.color_a.rgb, u.color_b.rgb, f32(i) / 4.0) * line;
+        alpha += line;
     }
-    let halo = exp(-r * 3.2) * (0.10 + level * 0.25);
-    return color + u.color_a.rgb * halo;
+    return vec4<f32>(color, alpha);
 }
 
 // Bars standing around the clock like a circular equaliser.
-fn bars(p: vec2<f32>, t: f32, level: f32) -> vec3<f32> {
+fn bars(p: vec2<f32>) -> vec4<f32> {
     let r = length(p);
-    let angle = atan2(p.x, -p.y);
-    let turn = fract(angle / 6.2831853 + 0.5);
+    let turn = fract(atan2(p.x, -p.y) / 6.2831853 + 0.5);
     // Mirror left and right so bass sits at the bottom and treble at the top.
     let position = abs(turn * 2.0 - 1.0) * 15.99;
-    let index = i32(position);
-    let energy = band(index);
-    let spokes = 64.0;
-    let spoke = abs(fract(turn * spokes) - 0.5);
-    let inner = 0.44;
-    let outer = inner + 0.02 + energy * 0.30;
-    let along = smoothstep(inner - 0.004, inner, r) * smoothstep(outer, outer - 0.01, r);
-    let across = smoothstep(0.32, 0.22, spoke);
+    let energy = band(i32(position));
+    let spoke = abs(fract(turn * 72.0) - 0.5);
+    let inner = 0.82;
+    let outer = inner + 0.018 + energy * 0.15;
+    let along = smoothstep(inner - 0.006, inner, r) * smoothstep(outer, outer - 0.012, r);
+    let across = smoothstep(0.34, 0.20, spoke);
+    let strength = along * across * (0.28 + energy * 0.7);
     let tint = mix(u.color_a.rgb, u.color_b.rgb, position / 16.0);
-    let halo = exp(-r * 3.0) * (0.08 + level * 0.22);
-    return tint * along * across * (0.25 + energy * 0.6) + u.color_b.rgb * halo;
+    return vec4<f32>(tint * strength, strength);
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return pow(c, vec3<f32>(2.2));
 }
 
+// Lays a glow over a base colour: added on dark backgrounds, tinted on light.
+fn lay(base: vec3<f32>, glow: vec3<f32>) -> vec3<f32> {
+    if u.extra.y > 0.5 {
+        let amount = clamp(max(glow.r, max(glow.g, glow.b)), 0.0, 1.0);
+        let tint = glow / max(amount, 0.0001);
+        return mix(base, tint, amount * 0.85);
+    }
+    return base + glow;
+}
+
+// The whole-window backdrop: drifting colour, a vignette and film grain.
 @fragment
-fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_backdrop(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let pixel = position.xy - u.rect.xy;
     let uv = pixel / u.rect.zw;
-    // Centre on the clock, which sits a little above the middle of the window.
-    let centre = vec2<f32>(0.5, 0.36);
-    let scale = min(u.rect.z, u.rect.w * 0.72);
-    let p = (uv - centre) * u.rect.zw / scale;
-
+    let p = (uv - vec2<f32>(0.5, 0.4)) * u.rect.zw / min(u.rect.z, u.rect.w * 0.72);
     let t = u.params.x;
-    let mode = i32(u.params.y);
-    let level = u.params.z;
 
-    var glow = vec3<f32>(0.0);
-    if mode == 0 {
-        glow = aurora(p, t, level);
-    } else if mode == 1 {
-        glow = rings(p, t, level) + aurora(p, t, level) * 0.35;
-    } else {
-        glow = bars(p, t, level) + aurora(p, t, level) * 0.35;
-    }
+    var color = lay(u.background.rgb, aurora(p, t, u.params.z) * u.background.a);
 
-    var color = u.background.rgb + glow * u.background.a;
-
-    // Darken the edges a little and add fine grain, like old film.
     let vignette = smoothstep(1.25, 0.25, length((uv - 0.5) * vec2<f32>(1.0, 1.15)));
     color *= mix(0.80, 1.0, vignette);
-    let grain = hash(vec2<i32>(pixel) + vec2<i32>(i32(t * 24.0) * 37, i32(t * 24.0) * 91)) - 0.5;
+    let tick = i32(t * 24.0);
+    let grain = hash(vec2<i32>(pixel) + vec2<i32>(tick * 37, tick * 91)) - 0.5;
     color += grain * 0.016;
 
     color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -146,4 +139,37 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         color = to_linear(color);
     }
     return vec4<f32>(color, 1.0);
+}
+
+// The square around the clock: rings or bars that move with the sound,
+// drawn over whatever is behind.
+@fragment
+fn fs_halo(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = (position.xy - u.rect.xy) / u.rect.zw;
+    let p = (uv - 0.5) * 2.0;
+    let mode = i32(u.params.y);
+
+    var shape = vec4<f32>(0.0);
+    if mode == 1 {
+        shape = rings(p, u.params.x);
+    } else if mode == 2 {
+        shape = bars(p);
+    }
+    // A soft glow behind the digits that swells with the sound.
+    let glow = exp(-dot(p, p) * 3.0) * (0.05 + u.params.z * 0.22);
+    var color = shape.rgb + mix(u.color_a.rgb, u.color_b.rgb, 0.5) * glow;
+    var alpha = clamp(shape.a + glow, 0.0, 1.0);
+    // Fade to nothing at the edge of the square.
+    alpha *= smoothstep(1.0, 0.96, length(p));
+
+    color = clamp(color / max(alpha, 0.0001), vec3<f32>(0.0), vec3<f32>(1.0));
+    if u.extra.y > 0.5 {
+        alpha *= 0.9;
+    } else {
+        alpha *= u.background.a + 0.35;
+    }
+    if u.extra.x > 0.5 {
+        color = to_linear(color);
+    }
+    return vec4<f32>(color, clamp(alpha, 0.0, 1.0));
 }

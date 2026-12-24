@@ -810,3 +810,156 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Boots the app on a scratch database with Spotify control turned off,
+    /// so the tests never touch the music that is really playing.
+    fn app(name: &str) -> (App, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "spotify-pomodoro-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut settings = Settings::default();
+        settings.music.enabled = false;
+        settings.notifications = false;
+        settings.chime = ChimeSound::None;
+        Store::open(dir.join("pomodoro.db"))
+            .unwrap()
+            .set(SETTINGS_KEY, &settings)
+            .unwrap();
+        let options = Options {
+            data_dir: Some(dir.clone()),
+            ..Options::default()
+        };
+        (App::boot(&options).0, dir)
+    }
+
+    #[test]
+    fn a_pomodoro_runs_through_the_buttons_and_is_recorded() {
+        let (mut app, dir) = app("flow");
+        assert_eq!(app.engine.state().phase, Phase::Idle);
+
+        let _ = app.update(Message::LabelChanged("write tests".into()));
+        let _ = app.update(Message::Start);
+        assert_eq!(app.engine.state().phase, Phase::Focus);
+        let _ = app.update(Message::Tick);
+        let _ = app.update(Message::Skip);
+        assert_eq!(app.engine.state().phase, Phase::Break);
+        let _ = app.update(Message::Reset);
+        assert!(!app.engine.state().running);
+        let _ = app.update(Message::Stop);
+        assert_eq!(app.engine.state().phase, Phase::Idle);
+
+        assert_eq!(app.history.len(), 1);
+        assert_eq!(app.history[0].label.as_deref(), Some("write tests"));
+        assert!(app.history[0].completed_at.is_some());
+        assert_eq!(app.stats.today.pomodoros, 1);
+
+        let id = app.history[0].id.clone();
+        let _ = app.update(Message::DeletePomodoro(id));
+        assert!(app.history.is_empty());
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn settings_are_saved_and_survive_a_restart() {
+        let (mut app, dir) = app("settings");
+        for change in [
+            Change::FocusMinutes(40),
+            Change::AutoStartBreaks(true),
+            Change::Ambient(AmbientSound::Rain),
+            Change::Visual(Visual::Bars),
+            Change::Appearance(Appearance::Light),
+            Change::OnBreak(BreakMusic::Lower),
+        ] {
+            let _ = app.update(Message::Change(change));
+        }
+        let _ = app.update(Message::FocusLink(
+            "https://open.spotify.com/playlist/37i9dQZF1DX8Uebhn9wzrS".into(),
+        ));
+        let _ = app.update(Message::BreakLink("not a link".into()));
+        assert_eq!(app.engine.state().remaining_seconds, 40 * 60);
+        assert_eq!(app.settings().timer.preset, Preset::Custom);
+        drop(app);
+
+        let options = Options {
+            data_dir: Some(dir.clone()),
+            ..Options::default()
+        };
+        let app = App::boot(&options).0;
+        let settings = app.settings();
+        assert_eq!(settings.timer.focus_seconds, 40 * 60);
+        assert!(settings.auto_start_breaks);
+        assert_eq!(settings.ambient, AmbientSound::Rain);
+        assert_eq!(settings.appearance, Appearance::Light);
+        assert_eq!(
+            settings
+                .music
+                .focus_playlist
+                .as_ref()
+                .map(|p| p.uri.as_str()),
+            Some("spotify:playlist:37i9dQZF1DX8Uebhn9wzrS")
+        );
+        assert_eq!(settings.music.break_playlist, None);
+        assert_eq!(app.focus_link, "spotify:playlist:37i9dQZF1DX8Uebhn9wzrS");
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_running_timer_survives_a_restart() {
+        let (mut app, dir) = app("resume");
+        let _ = app.update(Message::Start);
+        drop(app);
+        let options = Options {
+            data_dir: Some(dir.clone()),
+            ..Options::default()
+        };
+        let mut app = App::boot(&options).0;
+        assert_eq!(app.engine.state().phase, Phase::Focus);
+        assert!(app.engine.state().running);
+        let _ = app.update(Message::Stop);
+        assert_eq!(app.history.len(), 1);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn history_exports_and_imports() {
+        let (mut app, dir) = app("export");
+        let _ = app.update(Message::Start);
+        let _ = app.update(Message::Stop);
+        let (json, csv, backup) = (
+            dir.join("out.json"),
+            dir.join("out.csv"),
+            dir.join("backup.db"),
+        );
+        let _ = app.update(Message::ExportTo(FileKind::Json, Some(json.clone())));
+        let _ = app.update(Message::ExportTo(FileKind::Csv, Some(csv.clone())));
+        let _ = app.update(Message::ExportTo(FileKind::Database, Some(backup.clone())));
+        assert!(std::fs::read_to_string(&csv).unwrap().lines().count() == 2);
+
+        let id = app.history[0].id.clone();
+        let _ = app.update(Message::DeletePomodoro(id));
+        assert!(app.history.is_empty());
+        let _ = app.update(Message::ImportFrom(FileKind::Json, Some(json)));
+        assert_eq!(app.history.len(), 1);
+        let _ = app.update(Message::ImportFrom(FileKind::Database, Some(backup)));
+        assert_eq!(app.history.len(), 1);
+        assert!(app.notice.as_ref().unwrap().0.starts_with("Imported 0"));
+
+        // Every screen builds without panicking.
+        for screen in [Screen::Timer, Screen::Settings, Screen::Stats] {
+            let _ = app.update(Message::Go(screen));
+            let _ = app.view();
+        }
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

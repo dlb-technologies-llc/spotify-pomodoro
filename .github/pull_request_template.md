@@ -1,13 +1,12 @@
-## Summary
+<!-- Day-to-day work is committed straight to `staging`. Pull requests are for releases: `staging` into `main`. -->
 
-<!-- What this changes and why -->
+## Release
 
-## Test plan
-
-<!-- How you verified it: tests added, E2E, manual checks -->
+Version:
 
 ## Checklist
 
-- [ ] Version bumped and `CHANGELOG.md` updated if this is a release
-- [ ] `bun run check` passes
-- [ ] New behavior is covered by tests
+- [ ] Version bumped in `Cargo.toml` (`[workspace.package]`)
+- [ ] `CHANGELOG.md` has an entry for this version with today's date
+- [ ] CI is green on `staging`
+- [ ] The app was run on Windows and the changes were tried by hand

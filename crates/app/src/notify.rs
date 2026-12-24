@@ -2,13 +2,19 @@
 
 /// Shows a notification. Does nothing where that is not supported.
 pub fn notify(title: &str, body: &str) {
+    let _ = try_notify(title, body);
+}
+
+/// Shows a notification and reports why it could not be shown, if so.
+pub fn try_notify(title: &str, body: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let _ = windows::toast(title, body);
+        windows::toast(title, body).map_err(|error| error.to_string())
     }
     #[cfg(not(windows))]
     {
         let _ = (title, body);
+        Err("not supported on this system".into())
     }
 }
 

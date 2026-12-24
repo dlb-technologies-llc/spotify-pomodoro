@@ -24,6 +24,7 @@ pub struct Spectrum {
 pub struct Levels {
     spectrum: Arc<Mutex<Spectrum>>,
     enabled: Arc<AtomicBool>,
+    listening: Arc<AtomicBool>,
 }
 
 impl Levels {
@@ -33,8 +34,11 @@ impl Levels {
         let levels = Self::default();
         let shared = levels.clone();
         let _ = thread::Builder::new().name("levels".into()).spawn(move || {
-            if let Some(stream) = capture(shared) {
-                let _ = stream.play();
+            let listening = Arc::clone(&shared.listening);
+            if let Some(stream) = capture(shared)
+                && stream.play().is_ok()
+            {
+                listening.store(true, Ordering::Relaxed);
                 // The stream stops when dropped, so keep this thread alive.
                 loop {
                     thread::park();
@@ -50,6 +54,11 @@ impl Levels {
         if !enabled && let Ok(mut spectrum) = self.spectrum.lock() {
             *spectrum = Spectrum::default();
         }
+    }
+
+    /// Whether the output device could be opened for listening.
+    pub fn is_listening(&self) -> bool {
+        self.listening.load(Ordering::Relaxed)
     }
 
     pub fn get(&self) -> Spectrum {

@@ -8,9 +8,9 @@ use pomodoro_core::settings::Visual;
 use crate::levels::{BANDS, Spectrum};
 use crate::theme::Look;
 
-/// Everything the shader needs for one frame.
+/// Everything the shaders need for one frame.
 #[derive(Clone, Copy, Debug)]
-pub struct Background {
+pub struct Scene {
     pub visual: Visual,
     /// Seconds since the app started.
     pub time: f32,
@@ -35,11 +35,8 @@ fn rgba(color: Color, a: f32) -> [f32; 4] {
     [color.r, color.g, color.b, a]
 }
 
-impl<Message> shader::Program<Message> for Background {
-    type State = ();
-    type Primitive = Frame;
-
-    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Frame {
+impl Scene {
+    fn uniforms(&self) -> Uniforms {
         let mut bands = [[0.0; 4]; 4];
         for (i, value) in self.spectrum.bands.iter().enumerate().take(BANDS) {
             bands[i / 4][i % 4] = *value;
@@ -49,47 +46,83 @@ impl<Message> shader::Program<Message> for Background {
             Visual::Rings => 1.0,
             Visual::Bars => 2.0,
         };
-        Frame(Uniforms {
+        Uniforms {
             rect: [0.0; 4],
             params: [self.time, mode, self.spectrum.level, self.progress],
-            extra: [0.0; 4],
+            extra: [0.0, f32::from(u8::from(!self.look.dark)), 0.0, 0.0],
             color_a: rgba(self.look.accent, 1.0),
             color_b: rgba(self.look.accent_alt, 1.0),
             // Alpha carries how strongly the glow is laid over the background.
             background: rgba(
                 self.look.background,
-                if self.look.dark { 0.55 } else { 0.30 },
+                if self.look.dark { 0.55 } else { 0.50 },
             ),
             bands,
-        })
+        }
     }
 }
 
-/// One frame's worth of shader inputs.
+/// The whole-window backdrop.
 #[derive(Clone, Copy, Debug)]
-pub struct Frame(Uniforms);
+pub struct Backdrop(pub Scene);
 
-pub struct Pipeline {
+/// The rings or bars around the clock. Give it a square area.
+#[derive(Clone, Copy, Debug)]
+pub struct Halo(pub Scene);
+
+impl<Message> shader::Program<Message> for Backdrop {
+    type State = ();
+    type Primitive = BackdropFrame;
+
+    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> BackdropFrame {
+        BackdropFrame(self.0.uniforms())
+    }
+}
+
+impl<Message> shader::Program<Message> for Halo {
+    type State = ();
+    type Primitive = HaloFrame;
+
+    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> HaloFrame {
+        HaloFrame(self.0.uniforms())
+    }
+}
+
+/// One frame of the backdrop.
+#[derive(Clone, Copy, Debug)]
+pub struct BackdropFrame(Uniforms);
+
+/// One frame of the halo.
+#[derive(Clone, Copy, Debug)]
+pub struct HaloFrame(Uniforms);
+
+/// The GPU objects for one of the two shaders.
+struct Layer {
     pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     linear_target: bool,
 }
 
-impl shader::Pipeline for Pipeline {
-    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+impl Layer {
+    fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        fragment: &'static str,
+        blend: Option<wgpu::BlendState>,
+    ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("background shader"),
+            label: Some("visual shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("visual.wgsl").into()),
         });
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("background uniforms"),
+            label: Some("visual uniforms"),
             size: std::mem::size_of::<Uniforms>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("background layout"),
+            label: Some("visual layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -102,7 +135,7 @@ impl shader::Pipeline for Pipeline {
             }],
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("background bind group"),
+            label: Some("visual bind group"),
             layout: &layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
@@ -110,12 +143,12 @@ impl shader::Pipeline for Pipeline {
             }],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("background pipeline layout"),
+            label: Some("visual pipeline layout"),
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("background pipeline"),
+            label: Some("visual pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -125,10 +158,10 @@ impl shader::Pipeline for Pipeline {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fragment),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: None,
+                    blend,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -146,35 +179,88 @@ impl shader::Pipeline for Pipeline {
             linear_target: format.is_srgb(),
         }
     }
-}
-
-impl shader::Primitive for Frame {
-    type Pipeline = Pipeline;
 
     fn prepare(
         &self,
-        pipeline: &mut Pipeline,
-        _device: &wgpu::Device,
         queue: &wgpu::Queue,
+        mut uniforms: Uniforms,
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
         let scale = viewport.scale_factor();
-        let mut uniforms = self.0;
         uniforms.rect = [
             bounds.x * scale,
             bounds.y * scale,
             (bounds.width * scale).max(1.0),
             (bounds.height * scale).max(1.0),
         ];
-        uniforms.extra[0] = f32::from(u8::from(pipeline.linear_target));
-        queue.write_buffer(&pipeline.uniforms, 0, bytemuck::bytes_of(&uniforms));
+        uniforms.extra[0] = f32::from(u8::from(self.linear_target));
+        queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
 
-    fn draw(&self, pipeline: &Pipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
-        render_pass.set_pipeline(&pipeline.pipeline);
-        render_pass.set_bind_group(0, &pipeline.bind_group, &[]);
+    fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
+        render_pass.set_pipeline(&self.pipeline);
+        render_pass.set_bind_group(0, &self.bind_group, &[]);
         render_pass.draw(0..3, 0..1);
         true
+    }
+}
+
+pub struct BackdropPipeline(Layer);
+
+impl shader::Pipeline for BackdropPipeline {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self(Layer::new(device, format, "fs_backdrop", None))
+    }
+}
+
+pub struct HaloPipeline(Layer);
+
+impl shader::Pipeline for HaloPipeline {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self(Layer::new(
+            device,
+            format,
+            "fs_halo",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        ))
+    }
+}
+
+impl shader::Primitive for BackdropFrame {
+    type Pipeline = BackdropPipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut BackdropPipeline,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        pipeline.0.prepare(queue, self.0, bounds, viewport);
+    }
+
+    fn draw(&self, pipeline: &BackdropPipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
+        pipeline.0.draw(render_pass)
+    }
+}
+
+impl shader::Primitive for HaloFrame {
+    type Pipeline = HaloPipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut HaloPipeline,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        pipeline.0.prepare(queue, self.0, bounds, viewport);
+    }
+
+    fn draw(&self, pipeline: &HaloPipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
+        pipeline.0.draw(render_pass)
     }
 }

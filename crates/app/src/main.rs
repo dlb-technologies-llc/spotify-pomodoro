@@ -28,6 +28,8 @@ Usage: spotify-pomodoro [options]
   --player <action>    Run one Spotify action and exit:
                        status, play, pause, next, previous,
                        volume <0-1>, open <link>, art <file>
+  --diagnose           Check Spotify control, sound, notifications
+                       and audio capture
   --version            Print the version
   --help               Print this help";
 
@@ -52,6 +54,31 @@ fn main() -> iced::Result {
             ("--player", _) => {
                 attach_console();
                 std::process::exit(player::cli(&args[index + 1..]));
+            }
+            ("--diagnose", _) => {
+                attach_console();
+                println!("Spotify: {:#?}", player::backend().status());
+                match sound::check() {
+                    Ok(rate) => println!("Sound output: ok ({rate} Hz)"),
+                    Err(reason) => println!("Sound output: failed ({reason})"),
+                }
+                match notify::try_notify("Spotify Pomodoro", "Notifications work.") {
+                    Ok(()) => println!("Notifications: ok (one was just shown)"),
+                    Err(reason) => println!("Notifications: failed ({reason})"),
+                }
+                let levels = levels::Levels::spawn();
+                levels.set_enabled(true);
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                println!(
+                    "Audio capture for visuals: {} (current level {:.2})",
+                    if levels.is_listening() {
+                        "ok"
+                    } else {
+                        "failed"
+                    },
+                    levels.get().level
+                );
+                return Ok(());
             }
             ("--version", _) => {
                 attach_console();
