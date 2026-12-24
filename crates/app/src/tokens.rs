@@ -178,6 +178,8 @@ pub mod radius {
 
 /// Movement. All of it answers something the person did.
 pub mod motion {
+    /// How many times a second anything that moves is redrawn.
+    pub const FRAMES_PER_SECOND: u64 = 60;
     /// How long a newly chosen screen takes to settle, in milliseconds.
     pub const ARRIVE_MS: u64 = 320;
     /// How far it rises while doing so.

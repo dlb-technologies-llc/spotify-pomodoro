@@ -83,10 +83,13 @@ impl<Message> canvas::Program<Message> for Ring {
 
 /// One year as a grid of small squares, a column per week, deeper in
 /// colour the more focus time a day had. Pointing at a day says what it held.
-#[derive(Clone, Debug)]
-pub struct Calendar {
+#[derive(Clone, Copy, Debug)]
+pub struct Calendar<'a> {
     /// Every active day on record, oldest first.
-    pub days: Vec<DailyActivity>,
+    pub days: &'a [DailyActivity],
+    /// Keeps the drawn squares between frames. The owner clears it when
+    /// anything they are drawn from changes.
+    pub cache: &'a canvas::Cache,
     pub year: i32,
     pub today: NaiveDate,
     pub look: Look,
@@ -103,7 +106,7 @@ pub fn calendar_height(width: f32) -> f32 {
     width / CALENDAR_WEEKS as f32 * 7.0 + MONTH_ROW + FOOT_ROW
 }
 
-impl Calendar {
+impl Calendar<'_> {
     fn on(&self, date: NaiveDate) -> Option<&DailyActivity> {
         self.days
             .binary_search_by_key(&date, |day| day.date)
@@ -112,7 +115,7 @@ impl Calendar {
     }
 }
 
-impl<Message> canvas::Program<Message> for Calendar {
+impl<Message> canvas::Program<Message> for Calendar<'_> {
     type State = ();
 
     fn update(
@@ -179,44 +182,54 @@ impl<Message> canvas::Program<Message> for Calendar {
                 .and_then(|ordinal| NaiveDate::from_yo_opt(self.year, ordinal + 1))
         });
 
-        let mut date = first;
-        let mut month = 0;
-        while date <= last {
+        // The squares only change with the data, so they are drawn once and
+        // kept; only the outline under the pointer and the line below are
+        // drawn afresh.
+        let grid = self.cache.draw(renderer, bounds.size(), |frame| {
+            let mut date = first;
+            let mut month = 0;
+            while date <= last {
+                let index = date.ordinal0() + offset;
+                let (week, weekday) = (index / 7, index % 7);
+                let (x, y) = (week as f32 * cell, MONTH_ROW + weekday as f32 * cell);
+                if date.month() != month && (date.day() <= 7 && weekday == 0 || date == first) {
+                    month = date.month();
+                    frame.fill_text(canvas::Text {
+                        content: date.format("%b").to_string(),
+                        position: Point::new(x, 0.0),
+                        color: self.look.muted,
+                        size: 10.0.into(),
+                        font: REGULAR,
+                        ..canvas::Text::default()
+                    });
+                }
+                let seconds = self.on(date).map_or(0, |day| day.focus_seconds);
+                let color = if date > self.today {
+                    alpha(self.look.text, 0.03)
+                } else if seconds == 0 {
+                    alpha(self.look.text, 0.08)
+                } else {
+                    shade(seconds)
+                };
+                square(frame, x, y, color);
+                let Some(next) = date.succ_opt() else { break };
+                date = next;
+            }
+        });
+        if let Some(date) = pointed {
             let index = date.ordinal0() + offset;
-            let (week, weekday) = (index / 7, index % 7);
-            let (x, y) = (week as f32 * cell, MONTH_ROW + weekday as f32 * cell);
-            if date.month() != month && (date.day() <= 7 && weekday == 0 || date == first) {
-                month = date.month();
-                frame.fill_text(canvas::Text {
-                    content: date.format("%b").to_string(),
-                    position: Point::new(x, 0.0),
-                    color: self.look.muted,
-                    size: 10.0.into(),
-                    font: REGULAR,
-                    ..canvas::Text::default()
-                });
-            }
-            let seconds = self.on(date).map_or(0, |day| day.focus_seconds);
-            let color = if date > self.today {
-                alpha(self.look.text, 0.03)
-            } else if seconds == 0 {
-                alpha(self.look.text, 0.08)
-            } else {
-                shade(seconds)
-            };
-            square(&mut frame, x, y, color);
-            if pointed == Some(date) {
-                frame.stroke(
-                    &Path::rounded_rectangle(
-                        Point::new(x - 1.0, y - 1.0),
-                        Size::new(cell - gap + 2.0, cell - gap + 2.0),
-                        (cell * 0.28 + 1.0).into(),
-                    ),
-                    Stroke::default().with_color(self.look.text).with_width(1.0),
-                );
-            }
-            let Some(next) = date.succ_opt() else { break };
-            date = next;
+            let (x, y) = (
+                (index / 7) as f32 * cell,
+                MONTH_ROW + (index % 7) as f32 * cell,
+            );
+            frame.stroke(
+                &Path::rounded_rectangle(
+                    Point::new(x - 1.0, y - 1.0),
+                    Size::new(cell - gap + 2.0, cell - gap + 2.0),
+                    (cell * 0.28 + 1.0).into(),
+                ),
+                Stroke::default().with_color(self.look.text).with_width(1.0),
+            );
         }
 
         let foot = bounds.height - FOOT_ROW + 10.0;
@@ -277,7 +290,7 @@ impl<Message> canvas::Program<Message> for Calendar {
                 );
             }
         }
-        vec![frame.into_geometry()]
+        vec![grid, frame.into_geometry()]
     }
 }
 

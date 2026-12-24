@@ -1,10 +1,15 @@
-<!-- Day-to-day work is committed straight to `staging`. Pull requests are for releases: `staging` into `main`. -->
+<!--
+Two kinds of pull request:
 
-## Release
+- Into `staging`: ordinary work. Optional; committing straight to `staging` is fine too. Delete the release checklist below and just describe the change.
+- Into `main`: a release, always from `staging`. Merge it with a merge commit. Merging publishes the app.
+-->
+
+## What this is
+
+## Release checklist (only for `staging` into `main`)
 
 Version:
-
-## Checklist
 
 - [ ] Version bumped in `Cargo.toml` (`[workspace.package]`)
 - [ ] `CHANGELOG.md` has an entry for this version with today's date

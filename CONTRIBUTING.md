@@ -27,11 +27,17 @@ target/x86_64-pc-windows-msvc/debug/spotify-pomodoro.exe
 
 ## Branches and releases
 
-- **Day-to-day work is committed straight to `staging`.** No feature branches and no pull requests.
-- **The only pull request is the release PR**, from `staging` into `main`, opened once the work on `staging` has been approved.
-- To cut a release, bump `version` under `[workspace.package]` in `Cargo.toml` and date the entry in `CHANGELOG.md`, on `staging`, before opening the release PR. When it lands on `main`, the publish workflow tags `v<version>`, creates the GitHub release from the changelog and attaches the Windows `.exe`.
+Two branches, two jobs:
 
-There is no CI. The only workflow is `publish.yml`, which runs when `main` changes: it builds the release `.exe` and publishes it. Run the checks below yourself before a release.
+| Branch    | What it is            | How changes get there                                             |
+| --------- | --------------------- | ----------------------------------------------------------------- |
+| `staging` | Where work happens    | Commit straight to it, or open a pull request into it. Either is fine. |
+| `main`    | What has been released | Only by a pull request from `staging`, merged with a **merge commit**. |
+
+- **Work goes to `staging`.** Commit directly, or open a pull request into `staging` if you'd like a second look. Nothing runs automatically there.
+- **`main` is for publishing.** The only way in is a pull request from `staging`, merged with a merge commit so every commit is kept. Squash and rebase merging are turned off for the repository, and `main` does not accept direct pushes.
+- **Merging into `main` publishes.** The one workflow, `publish.yml`, runs when `main` changes: it builds the Windows `.exe`, tags `v<version>` and creates the GitHub release with notes from the changelog.
+- **To cut a release:** on `staging`, bump `version` under `[workspace.package]` in `Cargo.toml` and date the entry in `CHANGELOG.md`. Run the checks below, since nothing runs them for you. Then open the pull request into `main` and merge it.
 
 ## Checks
 

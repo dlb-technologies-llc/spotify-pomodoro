@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-24
+
+### Changed
+
+- The app is lighter: the download is about a third smaller (14.7 MB, was 22.6 MB), it uses about 40% less memory, and roughly a third of the processor time it did while a background is moving.
+- The background rests while the window is minimised or in the tray.
+
 ## [3.0.0] - 2026-12-24
 
 A complete rewrite as a native desktop app in Rust, with a calmer, friendlier feel. The web app, its server and its Docker image are gone; the last web release is 2.1.0.

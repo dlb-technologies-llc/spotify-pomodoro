@@ -117,14 +117,15 @@ impl App {
             .into()
     }
 
-    /// What the shaders draw from this frame.
-    fn scene(&self) -> Scene {
+    /// What the shaders draw from.
+    fn scene(&self) -> Scene<'_> {
         Scene {
             visual: self.settings().visual,
-            time: self.time(),
-            spectrum: self.spectrum,
+            started: self.started,
+            levels: &self.levels,
             progress: self.engine.state().progress(),
             look: self.look(),
+            shown: !self.hidden && !self.minimised,
         }
     }
 
