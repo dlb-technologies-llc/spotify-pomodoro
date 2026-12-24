@@ -1,30 +1,28 @@
-name: CI
+name: Publish
 
-# One run per push. Work is committed straight to staging, so there is no
-# pull_request trigger: the release pull request's branch is staging, which
-# has already been checked by its own push.
+# Runs only when main changes, which is only ever a release merged from
+# staging. Builds the Windows app and publishes it as a GitHub release.
+# There are no checks here: run them locally before releasing (see
+# CONTRIBUTING.md).
 on:
   push:
-    branches: [main, staging]
-  workflow_dispatch:
+    branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: publish
+  cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Check or release (Windows)
+  publish:
+    name: Build and publish (Windows)
     runs-on: windows-latest
     timeout-minutes: 40
-    permissions:
-      contents: write
     defaults:
       run:
         shell: bash
@@ -40,18 +38,8 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-
-      # staging: check the work. main only ever receives what staging has
-      # already passed, so it skips straight to building the release.
-      - if: github.ref != 'refs/heads/main'
-        run: cargo fmt --all --check
-      - if: github.ref != 'refs/heads/main'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - if: github.ref != 'refs/heads/main'
-        run: cargo test --workspace --locked
-      - if: github.ref == 'refs/heads/main'
-        run: cargo build --release --locked -p spotify-pomodoro
-      - name: Release new versions from main
-        if: github.ref == 'refs/heads/main'
+      - run: cargo build --release --locked -p spotify-pomodoro
+      - name: Publish the version in Cargo.toml, unless it is already out
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -8,5 +8,5 @@ Version:
 
 - [ ] Version bumped in `Cargo.toml` (`[workspace.package]`)
 - [ ] `CHANGELOG.md` has an entry for this version with today's date
-- [ ] CI is green on `staging`
+- [ ] Tests, format and lint pass locally
 - [ ] The app was run on Windows and the changes were tried by hand

@@ -29,9 +29,9 @@ target/x86_64-pc-windows-msvc/debug/spotify-pomodoro.exe
 
 - **Day-to-day work is committed straight to `staging`.** No feature branches and no pull requests.
 - **The only pull request is the release PR**, from `staging` into `main`, opened once the work on `staging` has been approved.
-- To cut a release, bump `version` under `[workspace.package]` in `Cargo.toml` and date the entry in `CHANGELOG.md`, on `staging`, before opening the release PR. When it lands on `main`, CI tags `v<version>`, creates the GitHub release from the changelog and attaches the Windows `.exe`.
+- To cut a release, bump `version` under `[workspace.package]` in `Cargo.toml` and date the entry in `CHANGELOG.md`, on `staging`, before opening the release PR. When it lands on `main`, the publish workflow tags `v<version>`, creates the GitHub release from the changelog and attaches the Windows `.exe`.
 
-CI runs once per push. On `staging` it checks formatting, lint and tests. On `main` it only builds the release `.exe` and publishes it, because `main` only ever receives what `staging` has already passed.
+There is no CI. The only workflow is `publish.yml`, which runs when `main` changes: it builds the release `.exe` and publishes it. Run the checks below yourself before a release.
 
 ## Checks
 
@@ -49,7 +49,7 @@ cargo xwin clippy -p spotify-pomodoro --target x86_64-pc-windows-msvc --all-targ
 cargo xwin test -p spotify-pomodoro --target x86_64-pc-windows-msvc --no-run   # then run the printed .exe
 ```
 
-CI runs the checks on `windows-latest`. Renovate opens grouped dependency updates against `staging` on Mondays; iced upgrades wait for approval because its API changes between releases.
+Nothing runs these for you. Renovate opens grouped dependency updates against `staging` on Mondays; iced upgrades wait for approval because its API changes between releases.
 
 ### Checking the interface
 
@@ -72,7 +72,7 @@ spotify-pomodoro.exe --data-dir <scratch folder> --screen settings --screenshot 
 - **Schema changes are appended to `MIGRATIONS`** in `crates/store/src/lib.rs`.
 - **Tone.** The app is a calm, friendly helper, not an accountability tool. No goals to measure up to, no warnings about streaks, no harsh words. Check every label and number against that.
 - Doc comments on public items say what the thing is for. No other comments unless they explain a non-obvious why.
-- `cargo fmt` formats; clippy warnings fail CI.
+- `cargo fmt` formats; clippy warnings should be fixed before committing.
 
 ## Layout
 
