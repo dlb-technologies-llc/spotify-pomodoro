@@ -3217,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "pomodoro-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "chrono",
  "serde",
@@ -3226,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "pomodoro-store"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "pomodoro-core",
  "rusqlite",
@@ -3879,7 +3879,7 @@ dependencies = [
 
 [[package]]
 name = "spotify-pomodoro"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bytemuck",
  "chrono",

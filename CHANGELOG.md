@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-24
+
 ### Changed
 
 - The app is lighter: the download is about a third smaller (14.7 MB, was 22.6 MB), it uses about 40% less memory, and roughly a third of the processor time it did while a background is moving.
