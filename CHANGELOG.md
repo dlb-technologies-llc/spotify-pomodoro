@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-24
+
+A complete rewrite as a native desktop app in Rust, with a calmer, friendlier feel. The web app, its server and its Docker image are gone; the last web release is 2.1.0.
+
+### Added
+
+- Native Windows app built with iced: one `.exe`, no server, no account, no browser
+- Spotify control through Windows itself: play, pause, skip, track, cover art and volume, with no Spotify login and no developer app
+- Volume fades use Spotify's own slider in the Windows volume mixer
+- "Play when I start" setting
+- Custom timer builder on the timer screen, with numbers you can type; your custom rhythm is remembered when you try a preset
+- Mini mode: one always-on-top line with the clock, the track name drifting past, play or pause, and the main action
+- Tray icon with a menu; closing the window keeps the timer running
+- Windows notification when time is up
+- Built-in ambient sound: rain, brown noise, pink noise and vinyl crackle, optionally only while focusing
+- Animated shader backgrounds that move slowly and never flicker: Aurora, Waves, Ripples, Stars, and Bars that rise with what the PC is playing
+- Light and dark colours
+- Stats show today in a sentence, each year as a calendar with a year picker, and a short list of what the year held, including extra time past the bell
+- One bar of tabs for Timer, Stats and Settings on every screen; screens fade and rise into place and the highlight glides between tabs
+- One rounded typeface (Fredoka) and one shared set of controls across the app
+- `--diagnose` and `--player` command-line options for checking Spotify control, sound, notifications and audio capture
+
+### Changed
+
+- Gentler wording throughout: "Wrap up" instead of stop, "take your time" instead of overtime, and a quiet note of today's sessions instead of a goal counter
+- History and settings are kept in one local SQLite file
+- Opening the app never starts the clock; a session left running when it closed is wrapped up and kept
+- Playlists are set by pasting a Spotify link instead of choosing from a list, and switching asks the Spotify app to open the link
+- Export and import are one JSON file each way
+- Keyboard shortcuts can be changed in Settings; by default Space starts or moves on, S wraps up, M toggles mini mode, P plays or pauses, N skips
+- Day-to-day work is committed to `staging`; only releases go through a pull request into `main`
+
+### Removed
+
+- The web app, HTTP API, logins, multiple users, security headers and Docker image
+- The in-browser Spotify player, the device picker and the playlist browser
+- Offline recording and the installable web app, which a local app does not need
+- Daily goal, streak warnings, overtime totals, pomodoro labels, restarting a phase, and deleting or editing history
+- Weekly summary, focus-per-day chart, weekday-by-hour heatmap and period tabs
+- CSV export, automatic backups and the hourly cleanup of unfinished pomodoros
+- Importing from the web version: its exports and database are not read
+- Telemetry
+
 ## [2.1.0] - 2026-10-12
 
 ### Added

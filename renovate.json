@@ -5,6 +5,7 @@
 		":semanticCommits",
 		"helpers:pinGitHubActionDigestsToSemver"
 	],
+	"baseBranches": ["staging"],
 	"schedule": ["before 6am on monday"],
 	"timezone": "America/Chicago",
 	"labels": ["dependencies"],
@@ -12,30 +13,24 @@
 	"lockFileMaintenance": { "enabled": true },
 	"packageRules": [
 		{
-			"groupName": "dev dependencies (non-major)",
-			"matchDepTypes": ["devDependencies"],
-			"matchUpdateTypes": ["minor", "patch"]
-		},
-		{
 			"groupName": "github actions",
 			"matchManagers": ["github-actions"]
 		},
 		{
-			"groupName": "effect",
-			"matchPackageNames": ["effect", "@effect/**"]
+			"description": "iced is pre-1.0 and changes its API between releases; upgrade it on purpose.",
+			"groupName": "iced",
+			"matchPackageNames": ["iced", "iced_*"],
+			"dependencyDashboardApproval": true
 		},
 		{
-			"groupName": "astro",
-			"matchPackageNames": ["astro", "@astrojs/**"]
+			"groupName": "windows",
+			"matchPackageNames": ["windows", "windows-*"]
 		},
 		{
-			"groupName": "oxc",
-			"matchPackageNames": ["oxlint", "oxlint-tsgolint", "oxfmt"]
-		},
-		{
-			"description": "The visual job's container must match @playwright/test, and screenshots may need updating (bun run test:visual:update).",
-			"groupName": "playwright",
-			"matchPackageNames": ["@playwright/test", "mcr.microsoft.com/playwright"]
+			"groupName": "rust dependencies (non-major)",
+			"matchManagers": ["cargo"],
+			"matchUpdateTypes": ["minor", "patch"],
+			"excludePackageNames": ["iced", "windows"]
 		}
 	]
 }

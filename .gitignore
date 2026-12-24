@@ -1,40 +1,13 @@
 # build output
-dist/
-# generated types
-.astro/
+target/
 
-# dependencies
-node_modules/
-
-# logs
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
-
-# environment variables
-.env
-.env.production
-
-# macOS-specific files
+# local data and editor files
+*.db
+*.db-wal
+*.db-shm
 .DS_Store
-
-# jetbrains setting folder
 .idea/
+.vscode/
 
-# docs (local strategy/planning docs)
+# local planning docs
 docs/
-
-# SQLite database
-data/
-
-# Playwright
-playwright-report/
-playwright/.auth/
-blob-report/
-test-results/
-
-# Lighthouse CI
-.lighthouseci/
-lhci-report/

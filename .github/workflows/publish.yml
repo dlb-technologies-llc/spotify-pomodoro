@@ -1,0 +1,53 @@
+name: Publish
+
+# Runs only when main changes, which is only ever a release merged from
+# staging. Builds the Windows app and publishes it as a GitHub release.
+# There are no checks here: run them locally before releasing (see
+# CONTRIBUTING.md).
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    name: Build and publish (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # rust-toolchain.toml pins the compiler; this installs it.
+      - run: rustup show
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: cargo build --release --locked -p spotify-pomodoro
+      - name: Publish the version in Cargo.toml, unless it is already out
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | python -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'spotify-pomodoro'))")
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version already released"
+            exit 0
+          fi
+          awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {found=1; next} found && /^## \[/ {exit} found {print}' CHANGELOG.md > notes.md
+          cp target/release/spotify-pomodoro.exe "spotify-pomodoro-$version-windows-x64.exe"
+          gh release create "v$version" "spotify-pomodoro-$version-windows-x64.exe" --target "$GITHUB_SHA" --title "v$version" --notes-file notes.md
