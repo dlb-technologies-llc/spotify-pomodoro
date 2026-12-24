@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.0.0] - unreleased
+## [3.0.0] - 2026-12-24
 
 A complete rewrite as a native desktop app in Rust, with a calmer, friendlier feel. The web app, its server and its Docker image are gone; the last web release is 2.1.0.
 
