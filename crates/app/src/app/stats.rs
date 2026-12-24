@@ -1,19 +1,19 @@
-//! The statistics and history screen.
+//! The stats screen: today at a glance, and one year as a calendar.
 
-use chrono::{Local, TimeZone};
+use chrono::{Datelike, Local};
 use iced::widget::{button, canvas, column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length};
 use pomodoro_core::stats::format_duration;
 
-use super::{App, Message, Period, Screen};
-use crate::ring::{CALENDAR_WEEKS, Calendar};
-use crate::theme::{Look, MONO_LIGHT};
+use super::{App, Message, Screen};
+use crate::ring::{Calendar, calendar_height};
+use crate::theme::{Look, MONO, MONO_LIGHT};
 
 /// A big number with a caption under it.
 fn tile<'a>(look: Look, value: String, caption: &'a str) -> Element<'a, Message> {
     container(
         column![
-            text(value).size(26).font(MONO_LIGHT).color(look.text),
+            text(value).size(24).font(MONO_LIGHT).color(look.text),
             text(caption).size(12).color(look.muted),
         ]
         .spacing(4),
@@ -28,13 +28,14 @@ impl App {
     pub(super) fn stats_view(&self) -> Element<'_, Message> {
         let look = self.look();
         let stats = &self.stats;
-        let period = match self.period {
-            Period::Today => stats.today,
-            Period::Week => stats.week,
-            Period::Month => stats.month,
-            Period::Year => stats.year,
-            Period::All => stats.all,
-        };
+        let today = Local::now().date_naive();
+        let this_year = today.year();
+        let first_year = stats
+            .daily_activity
+            .first()
+            .map_or(this_year, |day| day.date.year())
+            .min(this_year);
+        let year = self.year.clamp(first_year, this_year);
 
         let header = row![
             text("Stats").size(22).color(look.text),
@@ -46,124 +47,88 @@ impl App {
         ]
         .align_y(Alignment::Center);
 
-        let periods = row(Period::ALL.map(|option| {
-            button(text(option.label()).size(13))
-                .padding([6, 12])
-                .style(look.chip(self.period == option))
-                .on_press(Message::Period(option))
-                .into()
-        }))
-        .spacing(6)
-        .wrap();
-
-        let tiles = column![
+        let today_tiles = column![
+            text("TODAY").size(12).color(look.muted),
             row![
-                tile(look, period.pomodoros.to_string(), "pomodoros"),
-                tile(look, format_duration(period.focus_seconds), "focused"),
-            ]
-            .spacing(10),
-            row![
-                tile(look, format_duration(period.break_seconds), "on breaks"),
-                tile(
-                    look,
-                    format_duration(period.focus_overtime_seconds + period.break_overtime_seconds),
-                    "overtime",
-                ),
+                tile(look, stats.today.pomodoros.to_string(), "sessions"),
+                tile(look, format_duration(stats.today.focus_seconds), "of focus"),
             ]
             .spacing(10),
         ]
-        .spacing(10);
+        .spacing(8);
 
-        let streak = if stats.streak_at_risk {
-            format!(
-                "{} day streak. Finish a pomodoro today to keep it. Longest: {} days.",
-                stats.current_streak, stats.longest_streak
-            )
-        } else {
-            format!(
-                "Current streak: {} days. Longest: {} days.",
-                stats.current_streak, stats.longest_streak
-            )
+        // Totals for the chosen year, from the same days the calendar draws.
+        let in_year = stats
+            .daily_activity
+            .iter()
+            .filter(|day| day.date.year() == year);
+        let (sessions, seconds, days) =
+            in_year.fold((0, 0, 0), |(sessions, seconds, days), day| {
+                (sessions + day.count, seconds + day.focus_seconds, days + 1)
+            });
+
+        let arrow = |label: &'static str, target: i32| {
+            button(text(label).size(16).center().width(Length::Fill))
+                .padding(0)
+                .width(30)
+                .height(30)
+                .style(look.chip(false))
+                .on_press_maybe(
+                    (first_year..=this_year)
+                        .contains(&target)
+                        .then_some(Message::Year(target)),
+                )
         };
-        let calendar_width = 400.0;
+        let picker = row![
+            arrow("\u{2039}", year - 1),
+            text(year.to_string()).size(18).font(MONO).color(look.text),
+            arrow("\u{203A}", year + 1),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+
+        // The window is the only thing that sets the width here.
+        let width = (self.normal_size.width.min(560.0 + 36.0) - 36.0 - 32.0).max(200.0);
+        let note = if days == 0 {
+            "Nothing here yet. Whenever you're ready.".to_string()
+        } else if year == this_year && stats.current_streak > 1 {
+            format!("{} days in a row. Lovely.", stats.current_streak)
+        } else if days == 1 {
+            "You showed up on 1 day.".to_string()
+        } else {
+            format!("You showed up on {days} days.")
+        };
         let calendar = container(
             column![
-                text(format!("LAST {CALENDAR_WEEKS} WEEKS"))
-                    .size(12)
-                    .color(look.muted),
+                picker,
                 canvas(Calendar {
                     days: stats.daily_activity.clone(),
-                    today: Local::now().date_naive(),
+                    year,
+                    today,
                     look,
                 })
-                .width(calendar_width)
-                .height(calendar_width / CALENDAR_WEEKS as f32 * 7.0),
-                text(streak).size(13).color(look.muted),
+                .width(width)
+                .height(calendar_height(width)),
+                text(note).size(13).color(look.muted),
             ]
-            .spacing(12),
+            .spacing(14)
+            .align_x(Alignment::Center),
         )
         .padding(16)
         .width(Length::Fill)
         .style(look.panel());
 
-        let mut list = column![text("HISTORY").size(12).color(look.muted)].spacing(10);
-        if self.history.is_empty() {
-            list = list.push(
-                text("Finished pomodoros will show up here.")
-                    .size(14)
-                    .color(look.muted),
-            );
-        }
-        for entry in self.history.iter().take(40) {
-            let when = Local
-                .timestamp_millis_opt(entry.created_at)
-                .single()
-                .map(|time| time.format("%a %-d %b, %H:%M").to_string())
-                .unwrap_or_default();
-            let mut detail = format!("{when} · {} focus", format_duration(entry.focus_seconds));
-            if entry.break_seconds > 0 {
-                detail.push_str(&format!(
-                    " · {} break",
-                    format_duration(entry.break_seconds)
-                ));
-            }
-            if entry.completed_at.is_none() {
-                detail.push_str(" · in progress");
-            }
-            list = list.push(
-                row![
-                    column![
-                        text(entry.label.as_deref().unwrap_or("Untitled"))
-                            .size(14)
-                            .color(look.text),
-                        text(detail).size(12).color(look.muted),
-                    ]
-                    .spacing(2)
-                    .width(Length::Fill),
-                    button(text("Delete").size(12))
-                        .padding([5, 10])
-                        .style(look.ghost())
-                        .on_press(Message::DeletePomodoro(entry.id.clone())),
-                ]
-                .align_y(Alignment::Center),
-            );
-        }
-        if self.history.len() > 40 {
-            list = list.push(
-                text(format!(
-                    "{} older pomodoros are in the export.",
-                    self.history.len() - 40
-                ))
-                .size(12)
-                .color(look.muted),
-            );
-        }
-        let history = container(list)
-            .padding(16)
-            .width(Length::Fill)
-            .style(look.panel());
+        let year_tiles = column![
+            text(format!("IN {year}")).size(12).color(look.muted),
+            row![
+                tile(look, sessions.to_string(), "sessions"),
+                tile(look, format_duration(seconds), "of focus"),
+            ]
+            .spacing(10),
+        ]
+        .spacing(8);
 
-        let page = column![header, periods, tiles, calendar, history]
+        let page = column![header, today_tiles, calendar, year_tiles]
             .spacing(14)
             .max_width(560);
         scrollable(container(page).center_x(Length::Fill).padding(18))

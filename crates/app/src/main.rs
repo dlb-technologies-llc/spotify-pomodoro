@@ -95,6 +95,7 @@ fn main() -> iced::Result {
                 index += 1;
             }
             ("--screen", Some(name)) => {
+                options.builder = name == "builder";
                 options.screen = match name.as_str() {
                     "settings" => Screen::Settings,
                     "stats" => Screen::Stats,

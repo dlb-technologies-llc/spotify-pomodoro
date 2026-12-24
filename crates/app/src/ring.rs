@@ -2,7 +2,7 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, NaiveDate};
 use iced::widget::canvas::{self, Path, Stroke, path};
 use iced::{Color, Point, Radians, Rectangle, Renderer, Size, Theme, mouse};
 use pomodoro_core::stats::DailyActivity;
@@ -79,16 +79,25 @@ impl<Message> canvas::Program<Message> for Ring {
     }
 }
 
-/// A calendar of small squares, one per day, darker for more focus time.
+/// One year as a grid of small squares, a column per week, deeper in
+/// colour the more focus time a day had.
 #[derive(Clone, Debug)]
 pub struct Calendar {
+    /// Every active day on record, oldest first.
     pub days: Vec<DailyActivity>,
+    pub year: i32,
     pub today: NaiveDate,
     pub look: Look,
 }
 
-/// Weeks shown by the calendar.
-pub const CALENDAR_WEEKS: u32 = 20;
+/// Columns needed for any year, and the room left above for month names.
+pub const CALENDAR_WEEKS: u32 = 53;
+const MONTH_ROW: f32 = 16.0;
+
+/// The height the calendar needs at a given width.
+pub fn calendar_height(width: f32) -> f32 {
+    width / CALENDAR_WEEKS as f32 * 7.0 + MONTH_ROW
+}
 
 impl<Message> canvas::Program<Message> for Calendar {
     type State = ();
@@ -102,49 +111,64 @@ impl<Message> canvas::Program<Message> for Calendar {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let cell = (bounds.width / CALENDAR_WEEKS as f32).min(bounds.height / 7.0);
-        let gap = (cell * 0.18).max(1.5);
+        let cell = (bounds.width / CALENDAR_WEEKS as f32).min((bounds.height - MONTH_ROW) / 7.0);
+        let gap = (cell * 0.18).max(1.0);
+        let (Some(first), Some(last)) = (
+            NaiveDate::from_ymd_opt(self.year, 1, 1),
+            NaiveDate::from_ymd_opt(self.year, 12, 31),
+        ) else {
+            return vec![frame.into_geometry()];
+        };
         let busiest = self
             .days
             .iter()
+            .filter(|day| day.date.year() == self.year)
             .map(|day| day.focus_seconds)
             .max()
             .unwrap_or(0)
             .max(1);
-        // The last column is the current week; weeks start on Sunday.
-        let week_start =
-            self.today - Days::new(u64::from(self.today.weekday().num_days_from_sunday()));
-        let first = week_start - Days::new(u64::from(7 * (CALENDAR_WEEKS - 1)));
+        // Weeks start on Sunday; the first column may begin part-way down.
+        let offset = first.weekday().num_days_from_sunday();
 
-        for week in 0..CALENDAR_WEEKS {
-            for weekday in 0..7u32 {
-                let date = first + Days::new(u64::from(week * 7 + weekday));
-                if date > self.today {
-                    continue;
-                }
-                let seconds = self
-                    .days
-                    .binary_search_by_key(&date, |day| day.date)
-                    .map_or(0, |index| self.days[index].focus_seconds);
-                let strength = if seconds == 0 {
-                    0.0
-                } else {
-                    0.25 + 0.75 * (seconds as f32 / busiest as f32).sqrt()
-                };
-                let color = if seconds == 0 {
-                    alpha(self.look.text, 0.07)
-                } else {
-                    alpha(self.look.accent, strength)
-                };
-                frame.fill(
-                    &Path::rounded_rectangle(
-                        Point::new(week as f32 * cell, weekday as f32 * cell),
-                        Size::new(cell - gap, cell - gap),
-                        (cell * 0.22).into(),
-                    ),
-                    color,
-                );
+        let mut date = first;
+        let mut month = 0;
+        while date <= last {
+            let index = date.ordinal0() + offset;
+            let (week, weekday) = (index / 7, index % 7);
+            if date.month() != month && date.day() <= 7 && weekday == 0 || date == first {
+                month = date.month();
+                frame.fill_text(canvas::Text {
+                    content: date.format("%b").to_string(),
+                    position: Point::new(week as f32 * cell, 0.0),
+                    color: self.look.muted,
+                    size: 10.0.into(),
+                    ..canvas::Text::default()
+                });
             }
+            let seconds = self
+                .days
+                .binary_search_by_key(&date, |day| day.date)
+                .map_or(0, |found| self.days[found].focus_seconds);
+            let color = if date > self.today {
+                alpha(self.look.text, 0.03)
+            } else if seconds == 0 {
+                alpha(self.look.text, 0.08)
+            } else {
+                alpha(
+                    self.look.accent,
+                    0.30 + 0.70 * (seconds as f32 / busiest as f32).sqrt(),
+                )
+            };
+            frame.fill(
+                &Path::rounded_rectangle(
+                    Point::new(week as f32 * cell, MONTH_ROW + weekday as f32 * cell),
+                    Size::new(cell - gap, cell - gap),
+                    (cell * 0.22).into(),
+                ),
+                color,
+            );
+            let Some(next) = date.succ_opt() else { break };
+            date = next;
         }
         vec![frame.into_geometry()]
     }

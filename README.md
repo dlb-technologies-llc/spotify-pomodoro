@@ -1,25 +1,25 @@
 # Spotify Pomodoro
 
-A pomodoro timer for your desktop that Spotify follows. It runs locally, needs no account, and controls the Spotify app already on your PC.
+A calm, friendly pomodoro timer for your desktop that Spotify follows. It runs locally, needs no account, and controls the Spotify app already on your PC. It keeps you company; it doesn't keep score.
 
 <p>
   <img src="assets/screenshots/timer.png" alt="The timer during a focus phase, dark theme" width="270">
   <img src="assets/screenshots/break-light.png" alt="The timer during a break, light theme" width="270">
-  <img src="assets/screenshots/stats.png" alt="The stats screen with totals, a calendar and history" width="270">
+  <img src="assets/screenshots/stats.png" alt="The stats screen with today's totals and a calendar of the year" width="270">
 </p>
 
 Version 3 is a complete rewrite in Rust. Versions 1 and 2 were a self-hosted web app; that code is in the git history up to `v2.1.0`.
 
 ## What it does
 
-- **Timer.** Short (15/3), Classic (25/5), Long (50/10) or your own durations, with a long break every few focus phases. A phase that reaches zero keeps counting up as overtime until you move on, unless you turn on auto-start.
+- **Timer.** Short (15/3), Classic (25/5), Long (50/10), or Custom, which opens a small builder for your own rhythm. A long break comes every few rounds. A phase that reaches zero keeps counting up as overtime until you move on, unless you turn on auto-start.
 - **Spotify follows the timer.** Starting a pomodoro presses play. On a break the music can keep playing, fade down, pause, or switch playlist; back in focus it undoes that. The panel at the bottom shows the track and cover, with previous, play/pause, next and volume.
 - **Sound of its own.** Three chimes, and built-in ambient sound (rain, brown noise, pink noise, vinyl crackle) that can play only while you focus.
 - **Visuals.** An animated background, with optional rings or bars around the clock that move with whatever your PC is playing.
 - **Mini mode.** A small always-on-top strip with the clock and the main button. Drag it anywhere.
 - **Tray.** Closing the window keeps the timer running in the tray. Windows shows a notification when a phase ends.
-- **Stats.** Totals by day, week, month and year, streaks, a calendar of the last 20 weeks, and a history you can label and delete from.
-- **Your data stays yours.** Everything is in one file on your PC. Export it as JSON or CSV, back it up, or import an export or database from the web version.
+- **Stats.** Today at a glance, and each year as a calendar of small squares, like a GitHub profile. No goals, no targets.
+- **Your data stays yours.** Everything is in one file on your PC. Save a copy whenever you like and bring it back in later.
 
 ## Install
 
@@ -43,8 +43,7 @@ The app talks to the Spotify desktop app through Windows, the same way your keyb
 | Key   | Action                                   |
 | ----- | ---------------------------------------- |
 | Space | Start, or move on to the next phase      |
-| S     | End the pomodoro                         |
-| R     | Restart the current phase                |
+| S     | Wrap up                                  |
 | M     | Mini mode on or off                      |
 | P     | Play or pause Spotify                    |
 | N     | Next track                               |
@@ -56,12 +55,7 @@ Shortcuts work when the window has focus and you are not typing in a field.
 
 History, settings and the running timer are kept in `%APPDATA%\dlb\Spotify Pomodoro\data\pomodoro.db`. Settings shows the exact path.
 
-To bring history over from the web version, use **Settings → Data**:
-
-- **Import export file** reads a JSON export made by the web version (Stats → Data → Export).
-- **Import web version database** reads its `data.db` file directly.
-
-Importing never overwrites: pomodoros already present are skipped.
+**Settings → Your history** has two buttons. **Save a copy** writes everything to a JSON file. **Bring in a copy** reads one back; it only adds what is missing and never overwrites.
 
 ## Command line
 
@@ -95,6 +89,7 @@ The animated background is a WGSL shader (`crates/app/src/visual.wgsl`).
 ## Not there yet
 
 - macOS and Linux. The core and storage are portable; Spotify control and the tray need an adapter for each.
+- Importing history from the old web version.
 - Picking playlists from a list, and guaranteed playlist switching (needs the optional Spotify login).
 - A Windows Widgets-board widget. Mini mode covers that need for now.
 

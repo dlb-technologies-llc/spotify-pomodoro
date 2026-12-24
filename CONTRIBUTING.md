@@ -59,7 +59,7 @@ The app can save a picture of its own window and exit, which is how interface ch
 spotify-pomodoro.exe --data-dir <scratch folder> --screen settings --screenshot out.png
 ```
 
-`--screen` takes `timer`, `settings` or `stats`; add `--mini` for mini mode. Always pass a scratch `--data-dir` so your real history is not touched. The README screenshots in `assets/screenshots/` are made this way, with "Control Spotify" off so no cover art ends up in the repository.
+`--screen` takes `timer`, `builder`, `settings` or `stats`; add `--mini` for mini mode. Always pass a scratch `--data-dir` so your real history is not touched. The README screenshots in `assets/screenshots/` are made this way, with "Control Spotify" off so no cover art ends up in the repository.
 
 `spotify-pomodoro.exe --diagnose` checks Spotify control, sound output and audio capture on the machine it runs on.
 
@@ -68,8 +68,9 @@ spotify-pomodoro.exe --data-dir <scratch folder> --screen settings --screenshot 
 - **Rules go in `crates/core`, and it stays free of operating-system calls.** Time comes in as epoch milliseconds; anything that must happen outside (a chime, a database write, a Spotify command) is returned as an `Effect` for the app to carry out. New behaviour there comes with tests.
 - **Anything platform-specific goes behind a trait.** Spotify control is `player::Backend`; a new platform is a new implementation of it.
 - **`unsafe` only for operating-system calls,** each block with a `// SAFETY:` comment saying why it is sound.
-- **Settings are forward-compatible.** Every field has a default (`#[serde(default)]`), so a file saved by an older version still loads. Don't rename or remove a field without a migration.
-- **The database schema matches the web version's** session tables. Schema changes are appended to `MIGRATIONS` in `crates/store/src/lib.rs`; existing entries are never edited.
+- **Every settings field has a default** (`#[serde(default)]`), so adding one never breaks loading.
+- **Schema changes are appended to `MIGRATIONS`** in `crates/store/src/lib.rs`.
+- **Tone.** The app is a calm, friendly helper, not an accountability tool. No goals to measure up to, no warnings about streaks, no harsh words. Check every label and number against that.
 - Doc comments on public items say what the thing is for. No other comments unless they explain a non-obvious why.
 - `cargo fmt` formats; clippy warnings fail CI.
 
@@ -83,10 +84,10 @@ crates/core/src
   settings.rs   all settings and their defaults
   session.rs    the history records
   stats.rs      statistics and the history list
-  export.rs     JSON export/import and CSV
+  export.rs     JSON export and import
   chime.rs      the notes of each chime
 crates/store/src
-  lib.rs        SQLite: history, key-value settings, import, backup
+  lib.rs        SQLite: history, key-value settings, import
 crates/app/src
   main.rs       command line and window setup
   app/          state, messages, and the three screens

@@ -8,16 +8,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::Local;
+use chrono::{Datelike, Local};
 use iced::widget::image;
 use iced::{Element, Size, Subscription, Task, Theme, event, keyboard, window};
 use pomodoro_core::engine::{Effect, Engine};
-use pomodoro_core::export::{ExportFile, to_csv};
+use pomodoro_core::export::ExportFile;
 use pomodoro_core::music::MusicCommand;
 use pomodoro_core::settings::{
     AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Settings, Visual,
 };
-use pomodoro_core::stats::{HistoryEntry, Stats, compute_stats, history};
+use pomodoro_core::stats::{Stats, compute_stats};
 use pomodoro_core::timer::{Phase, Preset, TimerConfig};
 use pomodoro_store::{SETTINGS_KEY, Store, TIMER_KEY};
 
@@ -39,6 +39,8 @@ pub struct Options {
     pub data_dir: Option<PathBuf>,
     pub screen: Screen,
     pub mini: bool,
+    /// Open the custom timer builder straight away.
+    pub builder: bool,
     /// Save a picture of the window to this file, then exit. For development.
     pub screenshot: Option<PathBuf>,
 }
@@ -51,36 +53,6 @@ pub enum Screen {
     Stats,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Period {
-    #[default]
-    Today,
-    Week,
-    Month,
-    Year,
-    All,
-}
-
-impl Period {
-    pub const ALL: [Period; 5] = [
-        Period::Today,
-        Period::Week,
-        Period::Month,
-        Period::Year,
-        Period::All,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Period::Today => "Today",
-            Period::Week => "Week",
-            Period::Month => "Month",
-            Period::Year => "Year",
-            Period::All => "All time",
-        }
-    }
-}
-
 /// One edit to the settings.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -91,7 +63,6 @@ pub enum Change {
     LongBreakEvery(u32),
     AutoStartBreaks(bool),
     AutoStartFocus(bool),
-    DailyGoal(u32),
     Chime(ChimeSound),
     ChimeVolume(f32),
     Ambient(AmbientSound),
@@ -109,16 +80,6 @@ pub enum Change {
     CloseToTray(bool),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileKind {
-    /// The full history as JSON, which can be imported again.
-    Json,
-    /// One row per pomodoro, for spreadsheets.
-    Csv,
-    /// A copy of, or a source, database file.
-    Database,
-}
-
 #[derive(Clone, Debug)]
 pub enum Message {
     Tick,
@@ -130,24 +91,26 @@ pub enum Message {
     Start,
     Skip,
     Stop,
-    Reset,
     Go(Screen),
     ToggleMini,
     DragWindow,
     Quit,
     Player(player::Command),
     OpenSpotify,
-    LabelChanged(String),
     Change(Change),
     FocusLink(String),
     BreakLink(String),
     TestChime,
-    Period(Period),
-    DeletePomodoro(String),
-    Export(FileKind),
-    ExportTo(FileKind, Option<PathBuf>),
-    Import(FileKind),
-    ImportFrom(FileKind, Option<PathBuf>),
+    /// Input that needs no action, such as a half-typed number.
+    Ignore,
+    /// Open or close the custom timer builder on the timer screen.
+    Builder(bool),
+    /// Show this year on the stats screen.
+    Year(i32),
+    Export,
+    ExportTo(Option<PathBuf>),
+    Import,
+    ImportFrom(Option<PathBuf>),
     Screenshot(window::Screenshot),
 }
 
@@ -174,14 +137,13 @@ pub struct App {
     started: Instant,
     now: Instant,
 
-    label: String,
+    builder: bool,
     focus_link: String,
     break_link: String,
     notice: Option<(String, Instant)>,
 
     stats: Stats,
-    history: Vec<HistoryEntry>,
-    period: Period,
+    year: i32,
 
     screenshot: Option<PathBuf>,
     start_mini: bool,
@@ -232,7 +194,7 @@ impl App {
         };
         let now = Instant::now();
         let mut app = Self {
-            label: store.label().unwrap_or_default().to_string(),
+            builder: options.builder,
             focus_link: link(&settings.music.focus_playlist),
             break_link: link(&settings.music.break_playlist),
             engine,
@@ -255,13 +217,12 @@ impl App {
             now,
             notice: None,
             stats: Stats::default(),
-            history: Vec::new(),
-            period: Period::default(),
+            year: Local::now().year(),
             screenshot: options.screenshot.clone(),
             start_mini: options.mini,
         };
         if !on_disk {
-            app.notify_user("Could not open the data file. Nothing will be saved this time.");
+            app.notify_user("Your history can't be saved right now, but the timer still works.");
         }
         app.refresh_stats();
         app.sync_ambient();
@@ -301,7 +262,6 @@ impl App {
     fn refresh_stats(&mut self) {
         if let Ok(records) = self.store.records() {
             self.stats = compute_stats(&records, &Local::now());
-            self.history = history(&records);
         }
     }
 
@@ -329,7 +289,7 @@ impl App {
             match effect {
                 Effect::Record(op) => {
                     if self.store.apply(&op, now_ms()).is_err() {
-                        self.notify_user("Could not save this session to the history.");
+                        self.notify_user("That session couldn't be saved to your history.");
                     }
                     recorded = true;
                 }
@@ -363,11 +323,21 @@ impl App {
 
     fn apply(&mut self, change: Change) {
         let mut settings = self.settings().clone();
+        // Editing a duration switches to Custom and remembers the result, so
+        // choosing Custom later brings it back.
         let custom = |settings: &mut Settings, edit: &dyn Fn(&mut TimerConfig)| {
             settings.timer.preset = Preset::Custom;
             edit(&mut settings.timer);
+            settings.timer = settings.timer.clamped();
+            settings.custom_timer = settings.timer;
         };
         match change {
+            Change::Preset(Preset::Custom) => {
+                settings.timer = TimerConfig {
+                    preset: Preset::Custom,
+                    ..settings.custom_timer
+                };
+            }
             Change::Preset(preset) => settings.timer = TimerConfig::preset(preset),
             Change::FocusMinutes(m) => custom(&mut settings, &|t| t.focus_seconds = m * 60),
             Change::BreakMinutes(m) => custom(&mut settings, &|t| t.break_seconds = m * 60),
@@ -377,7 +347,6 @@ impl App {
             Change::LongBreakEvery(n) => custom(&mut settings, &|t| t.long_break_every = n),
             Change::AutoStartBreaks(on) => settings.auto_start_breaks = on,
             Change::AutoStartFocus(on) => settings.auto_start_focus = on,
-            Change::DailyGoal(goal) => settings.daily_goal = goal,
             Change::Chime(chime) => settings.chime = chime,
             Change::ChimeVolume(volume) => settings.chime_volume = volume,
             Change::Ambient(sound) => settings.ambient = sound,
@@ -403,7 +372,7 @@ impl App {
         self.levels
             .set_enabled(settings.visual != Visual::Off && settings.visual_reacts_to_audio);
         if self.store.set(SETTINGS_KEY, settings).is_err() {
-            self.notify_user("Could not save the settings.");
+            self.notify_user("Those settings couldn't be saved.");
         }
         self.sync_ambient();
     }
@@ -590,10 +559,6 @@ impl App {
                 let effects = self.engine.stop();
                 self.run(effects)
             }
-            Message::Reset => {
-                let effects = self.engine.reset();
-                self.run(effects)
-            }
             Message::Go(screen) => {
                 if screen == Screen::Stats {
                     self.refresh_stats();
@@ -615,13 +580,6 @@ impl App {
                     )));
                 Task::none()
             }
-            Message::LabelChanged(label) => {
-                if self.store.relabel(&label).is_err() {
-                    self.notify_user("Could not save the label.");
-                }
-                self.label = label;
-                Task::none()
-            }
             Message::Change(change) => {
                 self.apply(change);
                 Task::none()
@@ -639,107 +597,74 @@ impl App {
                 self.sound.chime(settings.chime, settings.chime_volume);
                 Task::none()
             }
-            Message::Period(period) => {
-                self.period = period;
-                Task::none()
-            }
-            Message::DeletePomodoro(id) => {
-                if self.store.delete_pomodoro(&id).is_err() {
-                    self.notify_user("Could not delete that pomodoro.");
+            Message::Builder(open) => {
+                if open {
+                    self.apply(Change::Preset(Preset::Custom));
                 }
-                self.refresh_stats();
+                self.builder = open;
                 Task::none()
             }
-            Message::Export(kind) => {
-                let (name, filter, extension) = match kind {
-                    FileKind::Json => ("spotify-pomodoro-export.json", "JSON", "json"),
-                    FileKind::Csv => ("spotify-pomodoro.csv", "CSV", "csv"),
-                    FileKind::Database => ("spotify-pomodoro-backup.db", "Database", "db"),
-                };
-                Task::perform(
-                    async move {
-                        rfd::AsyncFileDialog::new()
-                            .set_file_name(name)
-                            .add_filter(filter, &[extension])
-                            .save_file()
-                            .await
-                            .map(|file| file.path().to_path_buf())
-                    },
-                    move |path| Message::ExportTo(kind, path),
-                )
+            Message::Ignore => Task::none(),
+            Message::Year(year) => {
+                self.year = year;
+                Task::none()
             }
-            Message::ExportTo(kind, Some(path)) => {
-                let result = match kind {
-                    FileKind::Json => {
-                        self.store
-                            .records()
+            Message::Export => Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .set_file_name("spotify-pomodoro.json")
+                        .add_filter("Spotify Pomodoro history", &["json"])
+                        .save_file()
+                        .await
+                        .map(|file| file.path().to_path_buf())
+                },
+                Message::ExportTo,
+            ),
+            Message::ExportTo(Some(path)) => {
+                let result = self
+                    .store
+                    .records()
+                    .map_err(|e| e.to_string())
+                    .and_then(|records| {
+                        std::fs::write(&path, ExportFile::new(records, now_ms()).to_json())
                             .map_err(|e| e.to_string())
-                            .and_then(|records| {
-                                std::fs::write(&path, ExportFile::new(records, now_ms()).to_json())
-                                    .map_err(|e| e.to_string())
-                            })
-                    }
-                    FileKind::Csv => {
-                        self.store
-                            .records()
-                            .map_err(|e| e.to_string())
-                            .and_then(|records| {
-                                std::fs::write(&path, to_csv(&records)).map_err(|e| e.to_string())
-                            })
-                    }
-                    FileKind::Database => {
-                        // The copy must be made into a file that does not exist yet.
-                        let _ = std::fs::remove_file(&path);
-                        self.store.backup(&path).map_err(|e| e.to_string())
-                    }
-                };
+                    });
                 self.notify_user(match result {
-                    Ok(()) => format!("Saved {}", path.display()),
-                    Err(reason) => format!("Could not save the file: {reason}"),
+                    Ok(()) => format!("Saved to {}", path.display()),
+                    Err(reason) => format!("That didn't save: {reason}"),
                 });
                 Task::none()
             }
-            Message::Import(kind) => {
-                let (filter, extensions): (&str, &[&str]) = match kind {
-                    FileKind::Database => ("Database", &["db", "sqlite", "sqlite3"]),
-                    _ => ("Export file", &["json"]),
-                };
-                Task::perform(
-                    async move {
-                        rfd::AsyncFileDialog::new()
-                            .add_filter(filter, extensions)
-                            .pick_file()
-                            .await
-                            .map(|file| file.path().to_path_buf())
-                    },
-                    move |path| Message::ImportFrom(kind, path),
-                )
-            }
-            Message::ImportFrom(kind, Some(path)) => {
-                let result = match kind {
-                    FileKind::Database => {
-                        self.store.import_database(&path).map_err(|e| e.to_string())
-                    }
-                    _ => std::fs::read_to_string(&path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|text| ExportFile::from_json(&text).map_err(|e| e.to_string()))
-                        .and_then(|file| {
-                            self.store
-                                .import(&file.into_records())
-                                .map_err(|e| e.to_string())
-                        }),
-                };
+            Message::Import => Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("Spotify Pomodoro history", &["json"])
+                        .pick_file()
+                        .await
+                        .map(|file| file.path().to_path_buf())
+                },
+                Message::ImportFrom,
+            ),
+            Message::ImportFrom(Some(path)) => {
+                let result = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| ExportFile::from_json(&text).map_err(|e| e.to_string()))
+                    .and_then(|file| {
+                        self.store
+                            .import(&file.into_records())
+                            .map_err(|e| e.to_string())
+                    });
                 self.notify_user(match result {
-                    Ok(result) => format!(
-                        "Imported {} pomodoros ({} rows already here or unusable)",
-                        result.pomodoros, result.skipped
-                    ),
-                    Err(reason) => format!("Could not import: {reason}"),
+                    Ok(result) if result.pomodoros == 0 => {
+                        "Everything in that file was already here.".to_string()
+                    }
+                    Ok(result) => format!("Brought in {} sessions.", result.pomodoros),
+                    Err(reason) => format!("That file didn't import: {reason}"),
                 });
                 self.refresh_stats();
                 Task::none()
             }
-            Message::ExportTo(_, None) | Message::ImportFrom(_, None) => Task::none(),
+            Message::ExportTo(None) | Message::ImportFrom(None) => Task::none(),
             Message::Screenshot(shot) => {
                 if let Some(path) = self.screenshot.take() {
                     let saved = ::image::RgbaImage::from_raw(
@@ -766,11 +691,11 @@ impl App {
                     self.set_mini(false)
                 } else {
                     self.screen = Screen::Timer;
+                    self.builder = false;
                     Task::none()
                 }
             }
             keyboard::Key::Character("s") => self.update(Message::Stop),
-            keyboard::Key::Character("r") => self.update(Message::Reset),
             keyboard::Key::Character("m") => self.update(Message::ToggleMini),
             keyboard::Key::Character("p") => {
                 self.update(Message::Player(player::Command::TogglePlay))
@@ -844,25 +769,16 @@ mod tests {
         let (mut app, dir) = app("flow");
         assert_eq!(app.engine.state().phase, Phase::Idle);
 
-        let _ = app.update(Message::LabelChanged("write tests".into()));
         let _ = app.update(Message::Start);
         assert_eq!(app.engine.state().phase, Phase::Focus);
         let _ = app.update(Message::Tick);
         let _ = app.update(Message::Skip);
         assert_eq!(app.engine.state().phase, Phase::Break);
-        let _ = app.update(Message::Reset);
-        assert!(!app.engine.state().running);
         let _ = app.update(Message::Stop);
         assert_eq!(app.engine.state().phase, Phase::Idle);
 
-        assert_eq!(app.history.len(), 1);
-        assert_eq!(app.history[0].label.as_deref(), Some("write tests"));
-        assert!(app.history[0].completed_at.is_some());
         assert_eq!(app.stats.today.pomodoros, 1);
-
-        let id = app.history[0].id.clone();
-        let _ = app.update(Message::DeletePomodoro(id));
-        assert!(app.history.is_empty());
+        assert_eq!(app.stats.daily_activity.len(), 1);
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -886,6 +802,11 @@ mod tests {
         let _ = app.update(Message::BreakLink("not a link".into()));
         assert_eq!(app.engine.state().remaining_seconds, 40 * 60);
         assert_eq!(app.settings().timer.preset, Preset::Custom);
+        // Custom durations come back after trying a named preset.
+        let _ = app.update(Message::Change(Change::Preset(Preset::Long)));
+        assert_eq!(app.settings().timer.focus_seconds, 50 * 60);
+        let _ = app.update(Message::Change(Change::Preset(Preset::Custom)));
+        assert_eq!(app.settings().timer.focus_seconds, 40 * 60);
         drop(app);
 
         let options = Options {
@@ -925,7 +846,7 @@ mod tests {
         assert_eq!(app.engine.state().phase, Phase::Focus);
         assert!(app.engine.state().running);
         let _ = app.update(Message::Stop);
-        assert_eq!(app.history.len(), 1);
+        assert_eq!(app.stats.completed_pomodoros, 1);
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -935,31 +856,29 @@ mod tests {
         let (mut app, dir) = app("export");
         let _ = app.update(Message::Start);
         let _ = app.update(Message::Stop);
-        let (json, csv, backup) = (
-            dir.join("out.json"),
-            dir.join("out.csv"),
-            dir.join("backup.db"),
-        );
-        let _ = app.update(Message::ExportTo(FileKind::Json, Some(json.clone())));
-        let _ = app.update(Message::ExportTo(FileKind::Csv, Some(csv.clone())));
-        let _ = app.update(Message::ExportTo(FileKind::Database, Some(backup.clone())));
-        assert!(std::fs::read_to_string(&csv).unwrap().lines().count() == 2);
+        let file = dir.join("out.json");
+        let _ = app.update(Message::ExportTo(Some(file.clone())));
 
-        let id = app.history[0].id.clone();
-        let _ = app.update(Message::DeletePomodoro(id));
-        assert!(app.history.is_empty());
-        let _ = app.update(Message::ImportFrom(FileKind::Json, Some(json)));
-        assert_eq!(app.history.len(), 1);
-        let _ = app.update(Message::ImportFrom(FileKind::Database, Some(backup)));
-        assert_eq!(app.history.len(), 1);
-        assert!(app.notice.as_ref().unwrap().0.starts_with("Imported 0"));
-
-        // Every screen builds without panicking.
-        for screen in [Screen::Timer, Screen::Settings, Screen::Stats] {
-            let _ = app.update(Message::Go(screen));
-            let _ = app.view();
-        }
+        let _ = app.update(Message::ImportFrom(Some(file.clone())));
+        assert_eq!(app.stats.completed_pomodoros, 1);
+        assert!(app.notice.as_ref().unwrap().0.starts_with("Everything"));
         drop(app);
+
+        // A fresh install takes the file in.
+        let (mut fresh, other) = super::tests::app("import");
+        let _ = fresh.update(Message::ImportFrom(Some(file)));
+        assert_eq!(fresh.stats.completed_pomodoros, 1);
+
+        // Every screen builds without panicking, with the builder open too.
+        let _ = fresh.update(Message::Builder(true));
+        for screen in [Screen::Timer, Screen::Settings, Screen::Stats] {
+            let _ = fresh.update(Message::Go(screen));
+            let _ = fresh.view();
+        }
+        let _ = fresh.update(Message::Year(2020));
+        let _ = fresh.view();
+        drop(fresh);
         let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(other);
     }
 }

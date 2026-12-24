@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::timer::TimerConfig;
+use crate::timer::{Preset, TimerConfig};
 
 /// The sound played when a phase reaches zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,8 +213,8 @@ pub struct Settings {
     pub timer: TimerConfig,
     pub auto_start_breaks: bool,
     pub auto_start_focus: bool,
-    /// Pomodoros aimed for each day.
-    pub daily_goal: u32,
+    /// The durations last set by hand, kept so choosing Custom brings them back.
+    pub custom_timer: TimerConfig,
     pub chime: ChimeSound,
     pub chime_volume: f32,
     pub music: MusicSettings,
@@ -238,7 +238,7 @@ impl Default for Settings {
             timer: TimerConfig::default(),
             auto_start_breaks: false,
             auto_start_focus: false,
-            daily_goal: 8,
+            custom_timer: TimerConfig::preset(Preset::Custom),
             chime: ChimeSound::Bell,
             chime_volume: 0.8,
             music: MusicSettings::default(),
@@ -258,7 +258,7 @@ impl Settings {
     /// Forces numeric fields into their allowed ranges.
     pub fn clamped(mut self) -> Self {
         self.timer = self.timer.clamped();
-        self.daily_goal = self.daily_goal.min(48);
+        self.custom_timer = self.custom_timer.clamped();
         self.chime_volume = self.chime_volume.clamp(0.0, 1.0);
         self.ambient_volume = self.ambient_volume.clamp(0.0, 1.0);
         self.music.break_volume = self.music.break_volume.clamp(0.0, 1.0);
@@ -316,8 +316,8 @@ mod tests {
 
     #[test]
     fn missing_fields_fall_back_to_defaults() {
-        let settings: Settings = serde_json::from_str(r#"{"dailyGoal": 4}"#).unwrap();
-        assert_eq!(settings.daily_goal, 4);
+        let settings: Settings = serde_json::from_str(r#"{"chimeVolume": 0.5}"#).unwrap();
+        assert_eq!(settings.chime_volume, 0.5);
         assert_eq!(settings.timer, TimerConfig::default());
         assert!(settings.music.enabled);
     }

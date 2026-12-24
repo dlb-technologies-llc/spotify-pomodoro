@@ -9,29 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.0.0] - unreleased
 
-A complete rewrite as a native desktop app in Rust. The web app, its server and its Docker image are gone; the last web release is 2.1.0.
+A complete rewrite as a native desktop app in Rust, with a calmer, friendlier feel. The web app, its server and its Docker image are gone; the last web release is 2.1.0.
 
 ### Added
 
 - Native Windows app built with iced: one `.exe`, no server, no account, no browser
 - Spotify control through Windows itself: play, pause, skip, track, cover art and volume, with no Spotify login and no developer app
 - Volume fades use Spotify's own slider in the Windows volume mixer
-- "Press play when a pomodoro starts" setting
+- "Play when I start" setting
+- Custom timer builder on the timer screen, with numbers you can type; your custom rhythm is remembered when you try a preset
 - Mini mode: a small always-on-top strip with the clock and main action
 - Tray icon with a menu; closing the window keeps the timer running
-- Windows notification when a phase ends
+- Windows notification when time is up
 - Built-in ambient sound: rain, brown noise, pink noise and vinyl crackle, optionally only while focusing
 - Animated shader background, with rings or bars around the clock that react to what the PC is playing
 - Light and dark colours
-- Import of the web version's JSON export and of its database file
-- Database backup to a file of your choice
-- `--diagnose` and `--player` command-line options for checking Spotify control, sound and audio capture
+- Stats show each year as a calendar, with a year picker
+- `--diagnose` and `--player` command-line options for checking Spotify control, sound, notifications and audio capture
 
 ### Changed
 
+- Gentler wording throughout: "Wrap up" instead of stop, "take your time" instead of overtime, and a quiet note of today's sessions instead of a goal counter
 - History, settings and the running timer are kept in one local SQLite file
 - Playlists are set by pasting a Spotify link instead of choosing from a list, and switching asks the Spotify app to open the link
-- Keyboard shortcuts: Space starts or moves on, S ends, R restarts the phase, M toggles mini mode, P plays or pauses, N skips
+- Export and import are one JSON file each way
+- Keyboard shortcuts: Space starts or moves on, S wraps up, M toggles mini mode, P plays or pauses, N skips
 - Day-to-day work is committed to `staging`; only releases go through a pull request into `main`
 
 ### Removed
@@ -39,8 +41,10 @@ A complete rewrite as a native desktop app in Rust. The web app, its server and 
 - The web app, HTTP API, logins, multiple users, security headers and Docker image
 - The in-browser Spotify player, the device picker and the playlist browser
 - Offline recording and the installable web app, which a local app does not need
-- Weekly summary, focus-per-day chart, weekday-by-hour heatmap display and label editing in history (the underlying numbers are still computed)
-- Automatic scheduled backups and the hourly cleanup of unfinished pomodoros
+- Daily goal, streak warnings, overtime totals, pomodoro labels, restarting a phase, and deleting or editing history
+- Weekly summary, focus-per-day chart, weekday-by-hour heatmap and period tabs
+- CSV export, automatic backups and the hourly cleanup of unfinished pomodoros
+- Importing from the web version: its exports and database are not read
 - Telemetry
 
 ## [2.1.0] - 2026-10-12

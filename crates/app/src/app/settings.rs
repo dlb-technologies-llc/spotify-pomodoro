@@ -7,7 +7,7 @@ use iced::{Alignment, Element, Length};
 use pomodoro_core::settings::{AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Visual};
 use pomodoro_core::timer::Preset;
 
-use super::{App, Change, FileKind, Message, Screen};
+use super::{App, Change, Message, Screen};
 use crate::theme::{Look, MONO};
 
 /// A titled group of settings.
@@ -95,7 +95,6 @@ impl App {
         let timer = settings.timer;
         let music = &settings.music;
         let percent = |v: f32| format!("{:.0}%", v * 100.0);
-        let minutes = |seconds: u32| format!("{} min", seconds / 60);
         let chip = |label: &'static str, selected: bool, message: Message| {
             button(text(label).size(13))
                 .padding([6, 14])
@@ -132,69 +131,27 @@ impl App {
         )
         .spacing(6);
 
-        let timer_section = section(
-            look,
-            "TIMER",
-            vec![
-                presets.into(),
-                range(
-                    look,
-                    "Focus",
-                    timer.focus_seconds as f32 / 60.0,
-                    (1.0, 120.0, 1.0),
-                    minutes(timer.focus_seconds),
-                    |v| Change::FocusMinutes(v as u32),
-                ),
-                range(
-                    look,
-                    "Break",
-                    timer.break_seconds as f32 / 60.0,
-                    (1.0, 60.0, 1.0),
-                    minutes(timer.break_seconds),
-                    |v| Change::BreakMinutes(v as u32),
-                ),
-                range(
-                    look,
-                    "Long break",
-                    timer.long_break_seconds as f32 / 60.0,
-                    (1.0, 90.0, 1.0),
-                    minutes(timer.long_break_seconds),
-                    |v| Change::LongBreakMinutes(v as u32),
-                ),
-                range(
-                    look,
-                    "Long break every",
-                    timer.long_break_every as f32,
-                    (2.0, 12.0, 1.0),
-                    format!("{} focus", timer.long_break_every),
-                    |v| Change::LongBreakEvery(v as u32),
-                ),
-                switch(
-                    look,
-                    "Start breaks automatically",
-                    settings.auto_start_breaks,
-                    Change::AutoStartBreaks,
-                ),
-                switch(
-                    look,
-                    "Start focus automatically",
-                    settings.auto_start_focus,
-                    Change::AutoStartFocus,
-                ),
-                range(
-                    look,
-                    "Daily goal",
-                    settings.daily_goal as f32,
-                    (0.0, 24.0, 1.0),
-                    format!("{}", settings.daily_goal),
-                    |v| Change::DailyGoal(v as u32),
-                ),
-            ],
-        );
+        let mut timer_rows: Vec<Element<'_, Message>> = vec![presets.into()];
+        timer_rows.extend(self.timer_steppers());
+        timer_rows.extend([
+            switch(
+                look,
+                "Auto-start breaks",
+                settings.auto_start_breaks,
+                Change::AutoStartBreaks,
+            ),
+            switch(
+                look,
+                "Auto-start focus",
+                settings.auto_start_focus,
+                Change::AutoStartFocus,
+            ),
+        ]);
+        let timer_section = section(look, "YOUR TIMER", timer_rows);
 
         let sound_section = section(
             look,
-            "SOUND",
+            "SOUNDS",
             vec![
                 setting(
                     look,
@@ -237,7 +194,7 @@ impl App {
                 ),
                 switch(
                     look,
-                    "Ambient only while focusing",
+                    "Only while focusing",
                     settings.ambient_focus_only,
                     Change::AmbientFocusOnly,
                 ),
@@ -304,19 +261,19 @@ impl App {
             music_rows.extend([
                 switch(
                     look,
-                    "Press play when a pomodoro starts",
+                    "Play when I start",
                     music.play_on_start,
                     Change::PlayOnStart,
                 ),
                 switch(
                     look,
-                    "Pause when a pomodoro ends",
+                    "Pause when I wrap up",
                     music.pause_on_end,
                     Change::PauseOnEnd,
                 ),
             ]);
         }
-        let music_section = section(look, "SPOTIFY", music_rows);
+        let music_section = section(look, "MUSIC", music_rows);
 
         let look_section = section(
             look,
@@ -359,13 +316,13 @@ impl App {
 
         let app_section = section(
             look,
-            "APP",
+            "THE APP",
             vec![
-                switch(look, "Notify when a phase ends", settings.notifications, Change::Notifications),
-                switch(look, "Keep running in the tray when closed", settings.close_to_tray, Change::CloseToTray),
+                switch(look, "Tell me when time is up", settings.notifications, Change::Notifications),
+                switch(look, "Stay in the tray when closed", settings.close_to_tray, Change::CloseToTray),
                 setting(look, "Close the app completely", action("Quit", Message::Quit)),
                 text(concat!("Version ", env!("CARGO_PKG_VERSION"))).size(12).color(look.muted).into(),
-                text("Shortcuts: Space starts or moves on, S ends, R restarts the phase, M mini mode, P play or pause, N next track.")
+                text("Shortcuts: Space starts or moves on, S wraps up, M mini mode, P play or pause, N next track.")
                     .size(12)
                     .color(look.muted)
                     .into(),
@@ -373,30 +330,23 @@ impl App {
         );
 
         let location = self.data_file.as_ref().map_or_else(
-            || "Not saved: the data file could not be opened.".to_string(),
-            |path| format!("Kept in {}", path.display()),
+            || "Your history isn't being saved right now.".to_string(),
+            |path| {
+                format!(
+                    "Everything lives in one file on this PC: {}",
+                    path.display()
+                )
+            },
         );
         let data_section = section(
             look,
-            "DATA",
+            "YOUR HISTORY",
             vec![
                 row![
-                    action("Export history", Message::Export(FileKind::Json)),
-                    action("Export CSV", Message::Export(FileKind::Csv)),
-                    action("Back up", Message::Export(FileKind::Database)),
+                    action("Save a copy", Message::Export),
+                    action("Bring in a copy", Message::Import),
                 ]
                 .spacing(8)
-                .wrap()
-                .into(),
-                row![
-                    action("Import export file", Message::Import(FileKind::Json)),
-                    action(
-                        "Import web version database",
-                        Message::Import(FileKind::Database)
-                    ),
-                ]
-                .spacing(8)
-                .wrap()
                 .into(),
                 text(location).size(12).color(look.muted).into(),
             ],

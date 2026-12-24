@@ -1,7 +1,5 @@
 //! Everything the app keeps on disk, in one SQLite file.
 //!
-//! The session tables match the web version's, so its database file can be
-//! imported directly with [`Store::import_database`].
 
 use std::path::Path;
 
@@ -355,45 +353,6 @@ impl Store {
         tx.commit()?;
         Ok(result)
     }
-
-    /// Adds the history from another database file, such as the web
-    /// version's `data.db`. That file is only read.
-    pub fn import_database(&mut self, path: impl AsRef<Path>) -> Result<ImportResult> {
-        let other = Connection::open_with_flags(
-            path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )?;
-        let has_label = other
-            .prepare("SELECT 1 FROM pragma_table_info('pomodoros') WHERE name = 'label'")?
-            .exists([])?;
-        let label = if has_label { "label" } else { "NULL" };
-        let sessions = |table: &str| -> Result<Vec<Session>> {
-            other
-                .prepare(&format!("SELECT {SESSION_COLUMNS} FROM {table}"))?
-                .query_map([], session_row)?
-                .collect()
-        };
-        let records = Records {
-            pomodoros: other
-                .prepare(&format!(
-                    "SELECT id, created_at, completed_at, {label} FROM pomodoros"
-                ))?
-                .query_map([], pomodoro_row)?
-                .collect::<Result<_>>()?,
-            focus_sessions: sessions("focus_sessions")?,
-            break_sessions: sessions("break_sessions")?,
-        };
-        self.import(&records)
-    }
-
-    /// Writes a complete copy of the database to `path`, which must not exist.
-    pub fn backup(&self, path: impl AsRef<Path>) -> Result<()> {
-        self.conn.execute(
-            "VACUUM INTO ?1",
-            [path.as_ref().to_string_lossy().into_owned()],
-        )?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -512,7 +471,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(store.get::<Settings>(SETTINGS_KEY), None);
         let settings = Settings {
-            daily_goal: 3,
+            auto_start_breaks: true,
             ..Settings::default()
         };
         store.set(SETTINGS_KEY, &settings).unwrap();
@@ -548,63 +507,6 @@ mod tests {
         );
         assert_eq!(second.skipped, 4);
         assert_eq!(store.records().unwrap().pomodoros.len(), 1);
-    }
-
-    #[test]
-    fn survives_reopening_and_imports_another_database() {
-        let dir = std::env::temp_dir().join(format!("pomodoro-store-{}", new_id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (main, copy, legacy) = (
-            dir.join("main.db"),
-            dir.join("copy.db"),
-            dir.join("legacy.db"),
-        );
-
-        {
-            let mut store = Store::open(&main).unwrap();
-            store
-                .apply(
-                    &RecordOp::BeginPomodoro {
-                        focus_seconds: 1500,
-                    },
-                    5,
-                )
-                .unwrap();
-        }
-        let mut store = Store::open(&main).unwrap();
-        store
-            .apply(
-                &RecordOp::End {
-                    phase: Phase::Focus,
-                    elapsed_seconds: 90,
-                },
-                9,
-            )
-            .unwrap();
-        assert_eq!(store.records().unwrap().pomodoros[0].completed_at, Some(9));
-        store.backup(&copy).unwrap();
-        assert_eq!(
-            Store::open(&copy).unwrap().records().unwrap(),
-            store.records().unwrap()
-        );
-
-        // The web version's schema: no label column on very old files, plus a user column.
-        let old = Connection::open(&legacy).unwrap();
-        old.execute_batch(
-            "CREATE TABLE pomodoros (id TEXT PRIMARY KEY, created_at INTEGER, completed_at INTEGER, user_id TEXT DEFAULT 'admin');
-             CREATE TABLE focus_sessions (id TEXT PRIMARY KEY, pomodoro_id TEXT, configured_seconds INTEGER, elapsed_seconds INTEGER, started_at INTEGER, completed_at INTEGER, completed INTEGER, created_at INTEGER);
-             CREATE TABLE break_sessions (id TEXT PRIMARY KEY, pomodoro_id TEXT, configured_seconds INTEGER, elapsed_seconds INTEGER, started_at INTEGER, completed_at INTEGER, completed INTEGER, created_at INTEGER);
-             INSERT INTO pomodoros (id, created_at, completed_at) VALUES ('old', 1, 2);
-             INSERT INTO focus_sessions VALUES ('old-f', 'old', 1500, 1500, 1, 2, 1, 1);",
-        )
-        .unwrap();
-        drop(old);
-        let result = store.import_database(&legacy).unwrap();
-        assert_eq!((result.pomodoros, result.focus_sessions), (1, 1));
-        assert_eq!(store.records().unwrap().pomodoros.len(), 2);
-
-        drop(store);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

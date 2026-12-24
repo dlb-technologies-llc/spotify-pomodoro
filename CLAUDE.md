@@ -32,7 +32,7 @@ D=/mnt/c/Users/<user>/AppData/Local/Temp/pomo-dev; mkdir -p $D; W=$(wslpath -w $
 target/x86_64-pc-windows-msvc/debug/spotify-pomodoro.exe --data-dir "$W" --screen stats --screenshot "$W\\out.png"
 ```
 
-- `--screen timer|settings|stats`, or `--mini`.
+- `--screen timer|builder|settings|stats`, or `--mini`.
 - Always pass a scratch `--data-dir` on the Windows drive. Never point it at the real data in `%APPDATA%\dlb\Spotify Pomodoro`.
 - To show a particular state, write to the scratch database's `kv` table (`settings`, `timer`) before launching.
 
@@ -45,10 +45,14 @@ The Windows backend controls whatever Spotify is really doing on this PC. Readin
 ## Architecture rules
 
 - `crates/core` has the rules and makes no operating-system calls. Actions return `Vec<Effect>`; the app carries them out. Put new behaviour there, with tests.
-- `crates/store` is the only place that touches SQLite. Append to `MIGRATIONS`; never edit an existing entry.
+- `crates/store` is the only place that touches SQLite. Nobody else uses the app yet, so backwards compatibility is not required.
 - `crates/app` is iced. Platform-specific code sits behind `player::Backend`; only `player/windows.rs`, `notify.rs` and the tray are Windows-specific.
 - Every settings field needs a serde default so older saved settings still load.
 - iced is pinned at 0.14 and its API changes between releases. Check the crate source in `~/.cargo/registry` before assuming an API exists.
+
+## Tone
+
+The app is a cute, calm, friendly helper, not an accountability tool. No goal counters ("0 of 8 today"), no streak warnings, no judgemental or harsh wording; "Wrap up", not "End". Don't use sliders for entering numbers such as minutes. Don't add features nobody asked for.
 
 ## Decisions already made
 

@@ -38,8 +38,8 @@ mod imp {
             add("Show", TrayAction::Show)?;
             add("Mini mode", TrayAction::ToggleMini)?;
             menu.append(&PredefinedMenuItem::separator()).ok()?;
-            add("Start / next phase", TrayAction::StartOrSkip)?;
-            add("Stop", TrayAction::Stop)?;
+            add("Start or move on", TrayAction::StartOrSkip)?;
+            add("Wrap up", TrayAction::Stop)?;
             menu.append(&PredefinedMenuItem::separator()).ok()?;
             add("Quit", TrayAction::Quit)?;
 

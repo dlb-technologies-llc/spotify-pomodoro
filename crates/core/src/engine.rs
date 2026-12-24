@@ -156,9 +156,9 @@ impl Engine {
             return Vec::new();
         };
         let (title, body) = match finished {
-            Phase::Break => ("Break over", "Ready to focus?"),
-            Phase::LongBreak => ("Long break over", "Ready for the next cycle?"),
-            Phase::Focus | Phase::Idle => ("Focus complete", "Time for a break."),
+            Phase::Break => ("Break's done", "Ready when you are."),
+            Phase::LongBreak => ("Hope that was restful", "Ready when you are."),
+            Phase::Focus | Phase::Idle => ("Nice work", "Time for a little break?"),
         };
         let mut effects = vec![
             Effect::Chime,
