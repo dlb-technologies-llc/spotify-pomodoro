@@ -18,14 +18,15 @@ A complete rewrite as a native desktop app in Rust, with a calmer, friendlier fe
 - Volume fades use Spotify's own slider in the Windows volume mixer
 - "Play when I start" setting
 - Custom timer builder on the timer screen, with numbers you can type; your custom rhythm is remembered when you try a preset
-- Mini mode: a small always-on-top card with the clock, the main action and the full name of what is playing
+- Mini mode: one always-on-top line with the clock, the track name drifting past, play or pause, and the main action
 - Tray icon with a menu; closing the window keeps the timer running
 - Windows notification when time is up
 - Built-in ambient sound: rain, brown noise, pink noise and vinyl crackle, optionally only while focusing
 - Animated shader background, with rings or bars around the clock that react to what the PC is playing
 - Light and dark colours
-- Stats show each year as a calendar with a year picker, the year's focus, rest and extra time, and the hours you focus best
-- One bar of tabs for Timer, Stats and Settings on every screen, with a little companion who blinks and rests on breaks
+- Stats show today in a sentence, each year as a calendar with a year picker, and a short list of what the year held, including extra time past the bell
+- One bar of tabs for Timer, Stats and Settings on every screen; screens fade and rise into place and the highlight glides between tabs
+- One rounded typeface (Fredoka) and one shared set of controls across the app
 - `--diagnose` and `--player` command-line options for checking Spotify control, sound, notifications and audio capture
 
 ### Changed

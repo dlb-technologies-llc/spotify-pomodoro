@@ -1,5 +1,5 @@
-//! Everything drawn by hand: the progress ring, the stats charts, the small
-//! symbols and the little companion.
+//! Everything drawn by hand: the progress ring, the year calendar, the
+//! drifting track name and the small symbols.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -8,7 +8,7 @@ use iced::widget::canvas::{self, Path, Stroke, path};
 use iced::{Color, Point, Radians, Rectangle, Renderer, Size, Theme, mouse};
 use pomodoro_core::stats::DailyActivity;
 
-use crate::theme::{Look, ROUND, alpha, mix};
+use crate::theme::{Look, REGULAR, alpha, mix};
 
 /// A circular track with an arc showing how much of the phase has passed.
 #[derive(Clone, Copy, Debug)]
@@ -191,7 +191,7 @@ impl<Message> canvas::Program<Message> for Calendar {
                     position: Point::new(x, 0.0),
                     color: self.look.muted,
                     size: 10.0.into(),
-                    font: ROUND,
+                    font: REGULAR,
                     ..canvas::Text::default()
                 });
             }
@@ -225,7 +225,7 @@ impl<Message> canvas::Program<Message> for Calendar {
                 position: Point::new(x, foot),
                 color: self.look.muted,
                 size: 12.0.into(),
-                font: ROUND,
+                font: REGULAR,
                 align_x: align,
                 ..canvas::Text::default()
             });
@@ -280,71 +280,41 @@ impl<Message> canvas::Program<Message> for Calendar {
     }
 }
 
-/// Focus time through the day, as 24 small bars from midnight to midnight.
-#[derive(Clone, Copy, Debug)]
-pub struct Hours {
-    pub seconds: [i64; 24],
-    pub look: Look,
+/// One line of text that drifts from right to left when it is too long to
+/// fit, so the whole of it can be read in a small space.
+#[derive(Clone, Debug)]
+pub struct Marquee {
+    pub text: String,
+    /// Seconds since the app started.
+    pub time: f32,
+    pub size: f32,
+    pub color: Color,
 }
 
-impl<Message> canvas::Program<Message> for Hours {
-    type State = ();
+impl Marquee {
+    /// Roughly how wide the text is: wide scripts take a full square each.
+    fn width(&self) -> f32 {
+        self.text
+            .chars()
+            .map(|c| if (c as u32) < 0x2E80 { 0.54 } else { 1.0 })
+            .sum::<f32>()
+            * self.size
+    }
 
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let labels = 18.0;
-        let tall = bounds.height - labels;
-        let slot = bounds.width / 24.0;
-        let wide = (slot * 0.62).max(2.0);
-        let most = self.seconds.iter().copied().max().unwrap_or(0).max(1);
-        for (hour, &seconds) in self.seconds.iter().enumerate() {
-            let share = seconds as f32 / most as f32;
-            let height = (tall * share).max(wide);
-            frame.fill(
-                &Path::rounded_rectangle(
-                    Point::new(hour as f32 * slot + (slot - wide) / 2.0, tall - height),
-                    Size::new(wide, height),
-                    (wide / 2.0).into(),
-                ),
-                if seconds == 0 {
-                    alpha(self.look.text, 0.08)
-                } else {
-                    alpha(self.look.accent, 0.35 + 0.65 * share)
-                },
-            );
+    /// Whether the text needs to move to be read in `room`.
+    pub fn moves(text: &str, size: f32, room: f32) -> bool {
+        Marquee {
+            text: text.to_string(),
+            time: 0.0,
+            size,
+            color: Color::BLACK,
         }
-        for (hour, name) in [(0, "12am"), (6, "6am"), (12, "noon"), (18, "6pm")] {
-            frame.fill_text(canvas::Text {
-                content: name.into(),
-                position: Point::new(hour as f32 * slot + (slot - wide) / 2.0, tall + 5.0),
-                color: self.look.muted,
-                size: 10.0.into(),
-                font: ROUND,
-                ..canvas::Text::default()
-            });
-        }
-        vec![frame.into_geometry()]
+        .width()
+            > room
     }
 }
 
-/// The little round companion in the corner. It blinks, and rests its eyes
-/// while you are on a break.
-#[derive(Clone, Copy, Debug)]
-pub struct Buddy {
-    pub resting: bool,
-    /// Seconds since the app started, for blinking.
-    pub time: f32,
-    pub look: Look,
-}
-
-impl<Message> canvas::Program<Message> for Buddy {
+impl<Message> canvas::Program<Message> for Marquee {
     type State = ();
 
     fn draw(
@@ -356,67 +326,29 @@ impl<Message> canvas::Program<Message> for Buddy {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let w = bounds.width.min(bounds.height);
-        let at = |x: f32, y: f32| Point::new(x * w, y * w);
-        let ink = if self.look.dark {
-            mix(self.look.background, Color::BLACK, 0.2)
+        let wide = self.width();
+        let write = |frame: &mut canvas::Frame, x: f32| {
+            frame.fill_text(canvas::Text {
+                content: self.text.clone(),
+                position: Point::new(x, bounds.height / 2.0),
+                color: self.color,
+                size: self.size.into(),
+                font: REGULAR,
+                align_y: iced::alignment::Vertical::Center,
+                ..canvas::Text::default()
+            });
+        };
+        if wide <= bounds.width {
+            write(&mut frame, 0.0);
         } else {
-            Color::WHITE
-        };
-        let pen = |width: f32| {
-            Stroke::default()
-                .with_color(ink)
-                .with_width(width * w)
-                .with_line_cap(canvas::LineCap::Round)
-        };
-        // Two leaves, then the round body over their stems.
-        for lean in [-1.0_f32, 1.0] {
-            let leaf = Path::new(|builder| {
-                builder.move_to(at(0.5, 0.24));
-                builder
-                    .quadratic_curve_to(at(0.5 + lean * 0.10, 0.02), at(0.5 + lean * 0.30, 0.08));
-                builder.quadratic_curve_to(at(0.5 + lean * 0.24, 0.24), at(0.5, 0.24));
-            });
-            frame.fill(&leaf, self.look.accent_alt);
+            // Rest a moment at the start of each lap, then drift.
+            let lap = wide + 48.0;
+            let speed = 32.0;
+            let rest = 1.6;
+            let through = (self.time % (lap / speed + rest) - rest).max(0.0) * speed;
+            write(&mut frame, -through);
+            write(&mut frame, lap - through);
         }
-        frame.fill(&Path::circle(at(0.5, 0.58), 0.40 * w), self.look.accent);
-        for side in [0.30, 0.70] {
-            frame.fill(
-                &Path::circle(at(side, 0.68), 0.07 * w),
-                alpha(mix(self.look.accent, Color::WHITE, 0.6), 0.55),
-            );
-        }
-        let blinking = self.time % 4.6 < 0.14;
-        for side in [0.37, 0.63] {
-            if self.resting {
-                // Closed, contented eyes.
-                let lid = Path::new(|builder| {
-                    builder.arc(path::Arc {
-                        center: at(side, 0.53),
-                        radius: 0.06 * w,
-                        start_angle: Radians(0.15 * TAU / 2.0),
-                        end_angle: Radians(0.85 * TAU / 2.0),
-                    });
-                });
-                frame.stroke(&lid, pen(0.05));
-            } else if blinking {
-                frame.stroke(
-                    &Path::line(at(side - 0.05, 0.56), at(side + 0.05, 0.56)),
-                    pen(0.05),
-                );
-            } else {
-                frame.fill(&Path::circle(at(side, 0.56), 0.055 * w), ink);
-            }
-        }
-        let smile = Path::new(|builder| {
-            builder.arc(path::Arc {
-                center: at(0.5, 0.64),
-                radius: 0.09 * w,
-                start_angle: Radians(0.2 * TAU / 2.0),
-                end_angle: Radians(0.8 * TAU / 2.0),
-            });
-        });
-        frame.stroke(&smile, pen(0.05));
         vec![frame.into_geometry()]
     }
 }
@@ -432,6 +364,10 @@ pub enum Glyph {
     Small,
     /// A small window growing back into a large one.
     Large,
+    Minus,
+    Plus,
+    Left,
+    Right,
 }
 
 /// A [`Glyph`] in one colour.
@@ -469,6 +405,28 @@ impl<Message> canvas::Program<Message> for Icon {
                 (0.06 * w).into(),
             )
         };
+        let lines: &[[(f32, f32); 2]] = match self.glyph {
+            Glyph::Minus => &[[(0.18, 0.5), (0.82, 0.5)]],
+            Glyph::Plus => &[[(0.18, 0.5), (0.82, 0.5)], [(0.5, 0.18), (0.5, 0.82)]],
+            Glyph::Left => &[[(0.62, 0.16), (0.32, 0.5)], [(0.32, 0.5), (0.62, 0.84)]],
+            Glyph::Right => &[[(0.38, 0.16), (0.68, 0.5)], [(0.68, 0.5), (0.38, 0.84)]],
+            _ => &[],
+        };
+        if !lines.is_empty() {
+            for [from, to] in lines {
+                frame.stroke(
+                    &Path::line(
+                        Point::new(from.0 * w, from.1 * h),
+                        Point::new(to.0 * w, to.1 * h),
+                    ),
+                    Stroke::default()
+                        .with_color(self.color)
+                        .with_width(1.8)
+                        .with_line_cap(canvas::LineCap::Round),
+                );
+            }
+            return vec![frame.into_geometry()];
+        }
         if matches!(self.glyph, Glyph::Small | Glyph::Large) {
             let outline = Stroke::default().with_color(self.color).with_width(1.5);
             frame.stroke(
@@ -501,7 +459,7 @@ impl<Message> canvas::Program<Message> for Icon {
             Glyph::Pause => vec![bar(0.20, 0.22), bar(0.58, 0.22)],
             Glyph::Next => vec![triangle(0.12, 0.70), bar(0.72, 0.14)],
             Glyph::Previous => vec![triangle(0.88, 0.30), bar(0.14, 0.14)],
-            Glyph::Small | Glyph::Large => vec![],
+            _ => vec![],
         };
         for shape in &shapes {
             frame.fill(shape, self.color);

@@ -16,9 +16,9 @@ Version 3 is a complete rewrite in Rust. Versions 1 and 2 were a self-hosted web
 - **Spotify follows the timer.** Starting a pomodoro presses play. On a break the music can keep playing, fade down, pause, or switch playlist; back in focus it undoes that. The panel at the bottom shows the track and cover, with previous, play/pause, next and volume.
 - **Sound of its own.** Three chimes, and built-in ambient sound (rain, brown noise, pink noise, vinyl crackle) that can play only while you focus.
 - **Visuals.** An animated background, with optional rings or bars around the clock that move with whatever your PC is playing.
-- **Mini mode.** A small always-on-top card with the clock, the main button and the full name of what's playing. Drag it anywhere.
+- **Mini mode.** One always-on-top line with the clock, the track name drifting past, play or pause, and the main button. Drag it anywhere.
 - **Tray.** Closing the window keeps the timer running in the tray. Windows shows a notification when a phase ends.
-- **Stats.** Today at a glance, each year as a calendar of small squares like a GitHub profile, and a look at when you focus best. No goals, no targets.
+- **Stats.** Today in a sentence, each year as a calendar of small squares like a GitHub profile, and a short list of what the year held. No goals, no targets.
 - **Your data stays yours.** Everything is in one file on your PC. Save a copy whenever you like and bring it back in later.
 
 ## Install
@@ -95,4 +95,4 @@ The animated background is a WGSL shader (`crates/app/src/visual.wgsl`).
 
 ## License
 
-MIT. The clock digits use [DM Mono](https://github.com/googlefonts/dm-mono), under the SIL Open Font License (`crates/app/assets/fonts/OFL.txt`).
+MIT. The typeface is [Fredoka](https://github.com/hafontia/Fredoka-One), under the SIL Open Font License (`crates/app/assets/fonts/OFL-Fredoka.txt`).

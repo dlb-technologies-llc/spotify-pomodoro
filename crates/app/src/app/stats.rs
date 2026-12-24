@@ -1,13 +1,15 @@
-//! The stats screen: today at a glance, then one year to look back over.
+//! The stats screen: today in a sentence, one year as a calendar, and a
+//! short list of what that year held.
 
 use chrono::{Datelike, Local};
-use iced::widget::{button, canvas, column, container, row, scrollable, space, text};
+use iced::widget::{canvas, column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Padding};
 use pomodoro_core::stats::format_duration;
 
+use super::ui;
 use super::{App, Message};
-use crate::ring::{Calendar, Hours, calendar_height};
-use crate::theme::{Look, MONO, MONO_LIGHT, size};
+use crate::ring::{Calendar, Glyph, calendar_height};
+use crate::theme::{LIGHT, MEDIUM, size};
 
 const WEEKDAYS: [&str; 7] = [
     "Sundays",
@@ -29,32 +31,15 @@ fn hour_name(hour: usize) -> String {
     }
 }
 
-/// A big number with a caption under it.
-fn tile<'a>(look: Look, value: String, caption: &'a str) -> Element<'a, Message> {
-    container(
-        column![
-            text(value).size(22).font(MONO_LIGHT).color(look.text),
-            text(caption).size(size::SMALL).color(look.muted),
-        ]
-        .spacing(4),
-    )
-    .padding([12.0, size::CARD])
-    .width(Length::Fill)
-    .style(look.panel())
-    .into()
-}
-
-fn heading<'a>(look: Look, title: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    container(text(title).size(size::SMALL).color(look.muted))
-        .padding([0.0, size::CARD])
-        .into()
+fn plural(count: u32, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 impl App {
     pub(super) fn stats_view(&self) -> Element<'_, Message> {
-        let look = self.look();
+        let look = self.screen_look();
         let stats = &self.stats;
-        let year_stats = &self.year_stats;
+        let held = &self.year_stats;
         let today = Local::now().date_naive();
         let this_year = today.year();
         let first_year = stats
@@ -63,43 +48,63 @@ impl App {
             .map_or(this_year, |day| day.date.year())
             .min(this_year);
         let year = self.year.clamp(first_year, this_year);
-        let gap = size::ROW;
 
-        let today_tiles = column![
-            heading(look, "Today"),
-            row![
-                tile(look, stats.today.pomodoros.to_string(), "sessions"),
-                tile(look, format_duration(stats.today.focus_seconds), "of focus"),
-                tile(look, format_duration(stats.today.break_seconds), "of rest"),
-            ]
-            .spacing(gap),
-        ]
-        .spacing(8);
-
-        let arrow = |label: &'static str, target: i32| {
-            button(
-                text(label)
-                    .size(17)
-                    .center()
-                    .width(Length::Fill)
-                    .height(Length::Fill),
+        // Today: one number, and a sentence for the rest.
+        let now = &stats.today;
+        let today_card: Element<'_, Message> = if now.pomodoros == 0 {
+            ui::card(
+                look,
+                column![
+                    ui::value(look, "A fresh day"),
+                    ui::caption(look, "Nothing yet. Whenever you're ready."),
+                ]
+                .spacing(2),
             )
-            .padding(0)
-            .width(size::CONTROL)
-            .height(size::CONTROL)
-            .style(look.chip(false))
-            .on_press_maybe(
+        } else {
+            ui::card(
+                look,
+                row![
+                    text(format_duration(now.focus_seconds))
+                        .size(size::DISPLAY)
+                        .font(LIGHT)
+                        .color(look.accent),
+                    column![
+                        ui::value(look, "of focus today"),
+                        ui::caption(
+                            look,
+                            format!(
+                                "{}, with {} of rest",
+                                plural(now.pomodoros, "session", "sessions"),
+                                format_duration(now.break_seconds)
+                            )
+                        ),
+                    ]
+                    .spacing(2),
+                ]
+                .spacing(size::CARD)
+                .align_y(Alignment::Center),
+            )
+        };
+
+        let step = |glyph: Glyph, target: i32| {
+            ui::symbol(
+                look,
+                glyph,
                 (first_year..=this_year)
                     .contains(&target)
                     .then_some(Message::Year(target)),
             )
         };
         let picker = row![
-            arrow("\u{2039}", year - 1),
-            text(year.to_string()).size(18).font(MONO).color(look.text),
-            arrow("\u{203A}", year + 1),
+            step(Glyph::Left, year - 1),
+            text(year.to_string())
+                .size(size::HEADING)
+                .font(MEDIUM)
+                .color(look.text)
+                .width(64)
+                .center(),
+            step(Glyph::Right, year + 1),
         ]
-        .spacing(14)
         .align_y(Alignment::Center);
 
         // The window is the only thing that sets the width here.
@@ -107,15 +112,8 @@ impl App {
             - 2.0 * size::EDGE
             - 2.0 * size::CARD)
             .max(200.0);
-        let note = match (year_stats.active_days, stats.current_streak) {
-            (0, _) => "Nothing here yet. Whenever you're ready.".to_string(),
-            (_, streak) if year == this_year && streak > 1 => {
-                format!("{streak} days in a row. Lovely.")
-            }
-            (1, _) => "You showed up on 1 day.".to_string(),
-            (days, _) => format!("You showed up on {days} days."),
-        };
-        let calendar = container(
+        let calendar = ui::card(
+            look,
             column![
                 picker,
                 canvas(Calendar {
@@ -126,87 +124,74 @@ impl App {
                 })
                 .width(width)
                 .height(calendar_height(width)),
-                text(note).size(13).color(look.text),
             ]
-            .spacing(12)
+            .spacing(size::GAP)
             .align_x(Alignment::Center),
-        )
-        .padding(size::CARD)
-        .width(Length::Fill)
-        .style(look.panel());
+        );
 
-        let mut page = column![
-            today_tiles,
-            column![heading(look, "Your year"), calendar].spacing(8)
-        ]
-        .spacing(size::EDGE)
-        .max_width(560);
+        let mut page = column![today_card, calendar]
+            .spacing(size::EDGE)
+            .max_width(560);
 
-        if year_stats.active_days > 0 {
+        if held.active_days == 0 {
             page = page.push(
-                column![
-                    row![
-                        tile(look, year_stats.sessions.to_string(), "sessions"),
-                        tile(look, format_duration(year_stats.focus_seconds), "of focus"),
-                        tile(look, format_duration(year_stats.break_seconds), "of rest"),
-                    ]
-                    .spacing(gap),
-                    row![
-                        tile(
-                            look,
-                            format_duration(year_stats.extra_focus_seconds),
-                            "extra, in the flow"
-                        ),
-                        tile(
-                            look,
-                            format_duration(year_stats.longest_focus_seconds),
-                            "longest focus"
-                        ),
-                        tile(look, year_stats.longest_run.to_string(), "days in a row"),
-                    ]
-                    .spacing(gap),
-                ]
-                .spacing(gap),
+                container(ui::caption(
+                    look,
+                    "Nothing here yet. Whenever you're ready.",
+                ))
+                .center_x(Length::Fill),
             );
-
-            let rhythm = match (year_stats.favourite_hour(), year_stats.favourite_weekday()) {
-                (Some(hour), Some(day)) => format!(
-                    "You settle in best around {}, and {} are your favourite.",
-                    hour_name(hour),
-                    WEEKDAYS[day]
-                ),
-                _ => String::new(),
+        } else {
+            let fact = |label: &'static str, amount: String| -> Element<'_, Message> {
+                row![
+                    ui::body(look, label),
+                    space().width(Length::Fill),
+                    ui::value(look, amount)
+                ]
+                .height(30)
+                .align_y(Alignment::Center)
+                .into()
             };
-            let chart_width = width;
-            page = page.push(
-                column![
-                    heading(look, "When you focus"),
+            let mut facts = vec![
+                fact("Focus", format_duration(held.focus_seconds)),
+                fact("Rest", format_duration(held.break_seconds)),
+                fact("Sessions", held.sessions.to_string()),
+                fact("Days you showed up", held.active_days.to_string()),
+            ];
+            // Only worth a line when there is something to say.
+            if held.extra_focus_seconds >= 60 {
+                facts.push(fact(
+                    "Extra time in the flow",
+                    format_duration(held.extra_focus_seconds),
+                ));
+            }
+            if held.longest_run > 1 {
+                facts.push(fact("Most days in a row", held.longest_run.to_string()));
+            }
+            page = page.push(ui::card(look, column(facts)));
+
+            if let (Some(hour), Some(day)) = (held.favourite_hour(), held.favourite_weekday()) {
+                page = page.push(
                     container(
-                        column![
-                            canvas(Hours {
-                                seconds: year_stats.by_hour,
-                                look,
-                            })
-                            .width(chart_width)
-                            .height(84),
-                            text(rhythm).size(13).color(look.text),
-                        ]
-                        .spacing(12)
-                        .align_x(Alignment::Center),
+                        ui::caption(
+                            look,
+                            format!(
+                                "You settle in best around {}, and {} are your favourite.",
+                                hour_name(hour),
+                                WEEKDAYS[day]
+                            ),
+                        )
+                        .center(),
                     )
-                    .padding(size::CARD)
-                    .width(Length::Fill)
-                    .style(look.panel()),
-                ]
-                .spacing(8),
-            );
+                    .center_x(Length::Fill),
+                );
+            }
         }
-        page = page.push(space().height(0));
 
         scrollable(
             container(page)
                 .center_x(Length::Fill)
-                .padding(Padding::from([8.0, size::EDGE]).bottom(size::EDGE)),
+                .padding(Padding::from([size::GAP, size::EDGE]).bottom(size::EDGE)),
         )
         .height(Length::Fill)
         .into()

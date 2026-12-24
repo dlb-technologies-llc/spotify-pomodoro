@@ -2,6 +2,7 @@
 
 mod settings;
 mod stats;
+mod ui;
 mod view;
 
 use std::path::PathBuf;
@@ -30,7 +31,9 @@ use crate::tray::{Tray, TrayAction};
 /// The size the window opens at.
 pub const WINDOW_SIZE: Size = Size::new(440.0, 720.0);
 const MIN_SIZE: Size = Size::new(380.0, 620.0);
-const MINI_SIZE: Size = Size::new(360.0, 108.0);
+const MINI_SIZE: Size = Size::new(480.0, 54.0);
+/// How long a newly chosen screen takes to settle into place.
+const ARRIVE: Duration = Duration::from_millis(320);
 /// How long the volume control trusts the hand over what Spotify reports.
 const VOLUME_HOLD: Duration = Duration::from_millis(900);
 
@@ -149,6 +152,8 @@ pub struct App {
     year_stats: YearStats,
     /// The volume last set by hand, shown until Spotify catches up.
     volume_hold: Option<(f32, Instant)>,
+    /// Where the tab highlight set off from, and when, while a screen arrives.
+    arrival: Option<(f32, Instant)>,
 
     screenshot: Option<PathBuf>,
     start_mini: bool,
@@ -225,6 +230,7 @@ impl App {
             year: Local::now().year(),
             year_stats: YearStats::default(),
             volume_hold: None,
+            arrival: None,
             screenshot: options.screenshot.clone(),
             start_mini: options.mini,
         };
@@ -267,6 +273,44 @@ impl App {
 
     pub fn theme(&self) -> Theme {
         self.look().theme()
+    }
+
+    /// The colours for the screen under the tabs, which fades in on arrival.
+    fn screen_look(&self) -> Look {
+        self.look().faded(self.arrived())
+    }
+
+    /// How far the newly chosen screen has settled, from 0 to 1, easing out.
+    fn arrived(&self) -> f32 {
+        self.arrival.map_or(1.0, |(_, since)| {
+            let through =
+                self.now.saturating_duration_since(since).as_secs_f32() / ARRIVE.as_secs_f32();
+            1.0 - (1.0 - through.min(1.0)).powi(3)
+        })
+    }
+
+    /// Where the tab highlight is, in tab widths from the left.
+    fn tab_position(&self) -> f32 {
+        let to = match self.screen {
+            Screen::Timer => 0.0,
+            Screen::Stats => 1.0,
+            Screen::Settings => 2.0,
+        };
+        self.arrival
+            .map_or(to, |(from, _)| from + (to - from) * self.arrived())
+    }
+
+    /// Shows `screen`, letting it and the tab highlight glide into place.
+    fn go(&mut self, screen: Screen, builder: bool) {
+        if screen == self.screen && builder == self.builder {
+            return;
+        }
+        let from = self.tab_position();
+        let now = Instant::now();
+        self.now = now;
+        self.arrival = Some((from, now));
+        self.screen = screen;
+        self.builder = builder;
     }
 
     fn settings(&self) -> &Settings {
@@ -597,7 +641,7 @@ impl App {
                 if screen == Screen::Stats {
                     self.refresh_stats();
                 }
-                self.screen = screen;
+                self.go(screen, false);
                 Task::none()
             }
             Message::ToggleMini => self.set_mini(!self.mini),
@@ -638,7 +682,7 @@ impl App {
                 if open {
                     self.apply(Change::Preset(Preset::Custom));
                 }
-                self.builder = open;
+                self.go(self.screen, open);
                 Task::none()
             }
             Message::Ignore => Task::none(),
@@ -728,8 +772,7 @@ impl App {
                 if self.mini {
                     self.set_mini(false)
                 } else {
-                    self.screen = Screen::Timer;
-                    self.builder = false;
+                    self.go(Screen::Timer, false);
                     Task::none()
                 }
             }
@@ -744,7 +787,16 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let animated = !self.hidden && !self.mini && self.settings().visual != Visual::Off;
+        // Frames are only asked for while something on screen is moving.
+        let settling = self
+            .arrival
+            .is_some_and(|(_, since)| since.elapsed() < ARRIVE);
+        let animated = !self.hidden
+            && if self.mini {
+                self.mini_line().1
+            } else {
+                settling || self.settings().visual != Visual::Off
+            };
         Subscription::batch([
             iced::time::every(Duration::from_millis(200)).map(|_| Message::Tick),
             if animated {

@@ -50,6 +50,10 @@ The Windows backend controls whatever Spotify is really doing on this PC. Readin
 - Every settings field needs a serde default so older saved settings still load.
 - iced is pinned at 0.14 and its API changes between releases. Check the crate source in `~/.cargo/registry` before assuming an API exists.
 
+## Design system
+
+`crates/app/src/app/ui.rs` makes every button, field, switch, row and card, from the sizes in `theme::size`. Screens only arrange them: don't call `button(...)`, pick a text size or set a height in a screen. If a screen needs something new, add it to `ui.rs`. One typeface, Fredoka, in three weights (`theme::LIGHT`, `REGULAR`, `MEDIUM`). The feel is anime-cute but restrained: soft, rounded, no mascots. Motion only answers an action (screens fade and rise in, the tab highlight glides, the mini track name drifts).
+
 ## Tone
 
 The app is a cute, calm, friendly helper, not an accountability tool. No goal counters ("0 of 8 today"), no streak warnings, no judgemental or harsh wording; "Wrap up", not "End". Don't use sliders for entering numbers such as minutes. Don't add features nobody asked for.
