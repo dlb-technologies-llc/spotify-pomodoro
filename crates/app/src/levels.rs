@@ -4,9 +4,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Instant;
 
 use rodio::cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rodio::cpal::{self, SampleFormat};
+
+use crate::tokens::motion;
 
 /// Number of frequency bands, from bass to treble.
 pub const BANDS: usize = 16;
@@ -23,6 +26,8 @@ pub struct Spectrum {
 #[derive(Clone, Debug, Default)]
 pub struct Levels {
     spectrum: Arc<Mutex<Spectrum>>,
+    /// The levels as last handed out by [`Levels::eased`], and when.
+    eased: Arc<Mutex<(Spectrum, Option<Instant>)>>,
     enabled: Arc<AtomicBool>,
     listening: Arc<AtomicBool>,
 }
@@ -63,6 +68,30 @@ impl Levels {
 
     pub fn get(&self) -> Spectrum {
         self.spectrum.lock().map(|s| *s).unwrap_or_default()
+    }
+
+    /// The levels eased towards the latest heard, so a picture drawn from
+    /// them swells and settles instead of jumping with every beat. Call it
+    /// once per picture.
+    pub fn eased(&self) -> Spectrum {
+        let heard = self.get();
+        let Ok(mut eased) = self.eased.lock() else {
+            return heard;
+        };
+        let now = Instant::now();
+        let passed = eased
+            .1
+            .map_or(0.0, |last| now.duration_since(last).as_secs_f32());
+        // Two shaders ask within the same picture; the second gets the same answer.
+        if passed > 0.001 || eased.1.is_none() {
+            let ease = 1.0 - (-passed / motion::SOUND_EASE).exp();
+            eased.0.level += (heard.level - eased.0.level) * ease;
+            for (shown, latest) in eased.0.bands.iter_mut().zip(heard.bands) {
+                *shown += (latest - *shown) * ease;
+            }
+            eased.1 = Some(now);
+        }
+        eased.0
     }
 }
 

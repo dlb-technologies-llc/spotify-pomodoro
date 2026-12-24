@@ -117,7 +117,8 @@ impl App {
             column![
                 picker,
                 canvas(Calendar {
-                    days: stats.daily_activity.clone(),
+                    days: &stats.daily_activity,
+                    cache: self.calendar_cache(year, today, look),
                     year,
                     today,
                     look,

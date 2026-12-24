@@ -45,9 +45,26 @@ fn attach_console() {
     }
 }
 
+/// Draw with DirectX 12 alone. Left to itself the renderer also starts
+/// Vulkan, which costs about 100 MB of memory and is never used: every
+/// Windows this app runs on has DirectX 12. Setting `WGPU_BACKEND` yourself
+/// still wins.
+#[cfg(windows)]
+fn choose_graphics_backend() {
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        // SAFETY: called first thing in `main`, before any other thread exists.
+        unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
+    }
+}
+
+#[cfg(not(windows))]
+fn choose_graphics_backend() {}
+
 fn main() -> iced::Result {
+    choose_graphics_backend();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options::default();
+    let mut position = window::Position::default();
     let mut index = 0;
     while index < args.len() {
         let value = args.get(index + 1).cloned();
@@ -95,6 +112,17 @@ fn main() -> iced::Result {
                 options.screenshot = Some(PathBuf::from(file));
                 index += 1;
             }
+            // For checking the interface: open the window at this spot, in
+            // pixels from the main display's corner, so it can be put on
+            // another display. Displays above or to the left are negative.
+            ("--at", Some(spot)) => {
+                if let Some((x, y)) = spot.split_once(',')
+                    && let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse())
+                {
+                    position = window::Position::Specific(iced::Point::new(x, y));
+                }
+                index += 1;
+            }
             ("--screen", Some(name)) => {
                 options.builder = name == "builder";
                 options.screen = match name.as_str() {
@@ -131,6 +159,7 @@ fn main() -> iced::Result {
                 tokens::size::WINDOW_MIN.1,
             )),
             icon: window::icon::from_rgba(icon::rgba(icon_size), icon_size, icon_size).ok(),
+            position,
             ..window::Settings::default()
         })
         .run()

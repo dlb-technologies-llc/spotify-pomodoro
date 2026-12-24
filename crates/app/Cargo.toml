@@ -12,8 +12,23 @@ pomodoro-store = { path = "../store" }
 bytemuck = { version = "1", features = ["derive"] }
 chrono.workspace = true
 directories = "6"
-iced = { version = "0.14", features = ["advanced", "canvas", "image", "tokio", "wgpu"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Only what the app uses. iced's defaults add a second futures executor, and
+# its "image" feature compiles every image format including an AV1 encoder.
+iced = { version = "0.14", default-features = false, features = [
+    "advanced",
+    "canvas",
+    "crisp",
+    "image-without-codecs",
+    "tiny-skia",
+    "tokio",
+    "web-colors",
+    "wgpu",
+    "x11",
+    "wayland",
+    "linux-theme-detection",
+] }
+# The formats cover art arrives in, and PNG for saving a picture of the window.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 rfd = { version = "0.15", default-features = false, features = ["tokio"] }
 rodio = { version = "0.23", default-features = false, features = ["playback"] }
 serde.workspace = true

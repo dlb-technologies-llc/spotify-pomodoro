@@ -1,22 +1,29 @@
 //! The animated background, drawn by a custom GPU shader.
 
+use std::time::{Duration, Instant};
+
 use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
 use iced::{Color, Rectangle, mouse};
 use pomodoro_core::settings::Visual;
 
-use crate::levels::{BANDS, Spectrum};
+use crate::levels::{BANDS, Levels};
 use crate::theme::Look;
+use crate::tokens::motion;
 
-/// Everything the shaders need for one frame.
+/// Everything the shaders draw from. The time and the sound levels are read
+/// when a picture is drawn, not when the interface is built, so the
+/// background keeps moving without the rest of the window being rebuilt.
 #[derive(Clone, Copy, Debug)]
-pub struct Scene {
+pub struct Scene<'a> {
     pub visual: Visual,
-    /// Seconds since the app started.
-    pub time: f32,
-    pub spectrum: Spectrum,
+    /// When the app started; the shaders run on seconds since then.
+    pub started: Instant,
+    pub levels: &'a Levels,
     pub progress: f32,
     pub look: Look,
+    /// Whether the window can be seen. While it cannot, nothing moves.
+    pub shown: bool,
 }
 
 #[repr(C)]
@@ -35,10 +42,12 @@ fn rgba(color: Color, a: f32) -> [f32; 4] {
     [color.r, color.g, color.b, a]
 }
 
-impl Scene {
+impl Scene<'_> {
     fn uniforms(&self) -> Uniforms {
+        let spectrum = self.levels.eased();
+        let time = self.started.elapsed().as_secs_f32();
         let mut bands = [[0.0; 4]; 4];
-        for (i, value) in self.spectrum.bands.iter().enumerate().take(BANDS) {
+        for (i, value) in spectrum.bands.iter().enumerate().take(BANDS) {
             bands[i / 4][i % 4] = *value;
         }
         let mode = match self.visual {
@@ -50,7 +59,7 @@ impl Scene {
         };
         Uniforms {
             rect: [0.0; 4],
-            params: [self.time, mode, self.spectrum.level, self.progress],
+            params: [time, mode, spectrum.level, self.progress],
             extra: [0.0, f32::from(u8::from(!self.look.dark)), 0.0, 0.0],
             color_a: rgba(self.look.accent, 1.0),
             color_b: rgba(self.look.accent_alt, 1.0),
@@ -66,22 +75,41 @@ impl Scene {
 
 /// The whole-window backdrop.
 #[derive(Clone, Copy, Debug)]
-pub struct Backdrop(pub Scene);
+pub struct Backdrop<'a>(pub Scene<'a>);
 
-/// The rings or bars around the clock. Give it a square area.
+/// The glow behind the clock. Give it a square area.
 #[derive(Clone, Copy, Debug)]
-pub struct Halo(pub Scene);
+pub struct Halo<'a>(pub Scene<'a>);
 
-impl<Message> shader::Program<Message> for Backdrop {
+impl<Message> shader::Program<Message> for Backdrop<'_> {
     type State = ();
     type Primitive = BackdropFrame;
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &iced::Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<shader::Action<Message>> {
+        // Each picture asks for the next one. Nothing else in the window is
+        // rebuilt for it, and it stops by itself when the window is not shown.
+        match event {
+            iced::Event::Window(iced::window::Event::RedrawRequested(now)) if self.0.shown => {
+                Some(shader::Action::request_redraw_at(
+                    *now + Duration::from_micros(1_000_000 / motion::FRAMES_PER_SECOND),
+                ))
+            }
+            _ => None,
+        }
+    }
 
     fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> BackdropFrame {
         BackdropFrame(self.0.uniforms())
     }
 }
 
-impl<Message> shader::Program<Message> for Halo {
+impl<Message> shader::Program<Message> for Halo<'_> {
     type State = ();
     type Primitive = HaloFrame;
 

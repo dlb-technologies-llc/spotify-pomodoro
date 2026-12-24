@@ -5,12 +5,14 @@ mod stats;
 mod ui;
 mod view;
 
+use std::cell::Cell;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local};
-use iced::widget::image;
+use iced::widget::{canvas, image};
 use iced::{Element, Size, Subscription, Task, Theme, event, keyboard, window};
 use pomodoro_core::engine::{Effect, Engine};
 use pomodoro_core::export::ExportFile;
@@ -22,11 +24,11 @@ use pomodoro_core::stats::{Stats, YearStats, compute_stats, year_stats};
 use pomodoro_core::timer::{Phase, Preset, TimerConfig};
 use pomodoro_store::{SETTINGS_KEY, Store, TIMER_KEY};
 
-use crate::levels::{Levels, Spectrum};
+use crate::levels::Levels;
 use crate::player::{self, Player};
 use crate::sound::Sound;
 use crate::theme::Look;
-use crate::tokens::{self, motion, size};
+use crate::tokens::{motion, size};
 use crate::tray::{Tray, TrayAction};
 
 /// The size the window opens at.
@@ -141,6 +143,7 @@ pub struct App {
     screen: Screen,
     mini: bool,
     hidden: bool,
+    minimised: bool,
     window: Option<window::Id>,
     normal_size: Size,
     started: Instant,
@@ -160,8 +163,9 @@ pub struct App {
     arrival: Option<(f32, Instant)>,
     /// The shortcut waiting for its new key to be pressed.
     rebinding: Option<Shortcut>,
-    /// The sound levels as drawn: the latest heard, eased over time.
-    spectrum: Spectrum,
+    /// The stats calendar as last drawn, and what it was drawn from.
+    calendar: canvas::Cache,
+    calendar_key: Cell<u64>,
 
     screenshot: Option<PathBuf>,
     start_mini: bool,
@@ -229,6 +233,7 @@ impl App {
             screen: options.screen,
             mini: false,
             hidden: false,
+            minimised: false,
             window: None,
             normal_size: WINDOW_SIZE,
             started: now,
@@ -240,7 +245,8 @@ impl App {
             volume_hold: None,
             arrival: None,
             rebinding: None,
-            spectrum: Spectrum::default(),
+            calendar: canvas::Cache::new(),
+            calendar_key: Cell::new(0),
             screenshot: options.screenshot.clone(),
             start_mini: options.mini,
         };
@@ -342,6 +348,26 @@ impl App {
             self.stats = compute_stats(&records, &Local::now());
             self.year_stats = year_stats(&records, self.year, &Local);
         }
+    }
+
+    /// The kept drawing of the stats calendar, thrown away first if the year,
+    /// the day, the colours or the history behind it have changed.
+    fn calendar_cache(&self, year: i32, today: chrono::NaiveDate, look: Look) -> &canvas::Cache {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (year, today, look.dark).hash(&mut hasher);
+        for colour in [look.text, look.accent] {
+            for part in [colour.r, colour.g, colour.b, colour.a] {
+                part.to_bits().hash(&mut hasher);
+            }
+        }
+        for day in &self.stats.daily_activity {
+            (day.date, day.focus_seconds).hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        if self.calendar_key.replace(key) != key {
+            self.calendar.clear();
+        }
+        &self.calendar
     }
 
     /// Spotify's volume, preferring a value just set by hand so the control
@@ -608,15 +634,6 @@ impl App {
         match message {
             Message::Tick => self.tick(),
             Message::Frame(now) => {
-                // Ease towards the latest sound levels so the picture swells
-                // and settles instead of jumping with every beat.
-                let passed = now.saturating_duration_since(self.now).as_secs_f32();
-                let ease = 1.0 - (-passed / tokens::motion::SOUND_EASE).exp();
-                let heard = self.levels.get();
-                self.spectrum.level += (heard.level - self.spectrum.level) * ease;
-                for (shown, latest) in self.spectrum.bands.iter_mut().zip(heard.bands) {
-                    *shown += (latest - *shown) * ease;
-                }
                 self.now = now;
                 Task::none()
             }
@@ -633,6 +650,8 @@ impl App {
                 }
             }
             Message::Resized(size) => {
+                // A minimised window reports no size. Nothing is drawn then.
+                self.minimised = size.width < 1.0 || size.height < 1.0;
                 if !self.mini && size.width >= MIN_SIZE.width && size.height >= MIN_SIZE.height {
                     self.normal_size = size;
                 }
@@ -823,20 +842,27 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        // Frames are only asked for while something on screen is moving.
+        // The background animates itself. The interface is only rebuilt
+        // every frame while something in it is moving: a screen settling into
+        // place, the gentle pulse of a clock in overtime, or the track name
+        // drifting past in mini mode.
         let settling = self
             .arrival
             .is_some_and(|(_, since)| since.elapsed() < ARRIVE);
         let animated = !self.hidden
+            && !self.minimised
             && if self.mini {
                 self.mini_line().1
             } else {
-                settling || self.settings().visual != Visual::Off
+                settling || (self.screen == Screen::Timer && self.engine.state().is_overtime())
             };
         Subscription::batch([
             iced::time::every(Duration::from_millis(200)).map(|_| Message::Tick),
             if animated {
-                window::frames().map(Message::Frame)
+                // Sixty a second is as smooth as these can look. Following
+                // the display instead would do four times the work on a fast one.
+                iced::time::every(Duration::from_micros(1_000_000 / motion::FRAMES_PER_SECOND))
+                    .map(Message::Frame)
             } else {
                 Subscription::none()
             },

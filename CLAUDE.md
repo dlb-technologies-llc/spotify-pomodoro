@@ -34,6 +34,7 @@ target/x86_64-pc-windows-msvc/debug/spotify-pomodoro.exe --data-dir "$W" --scree
 ```
 
 - `--screen timer|builder|settings|stats`, or `--mini`.
+- `--at X,Y` opens the window at that spot, so it can go on a display the owner is not working on.
 - Always pass a scratch `--data-dir` on the Windows drive. Never point it at the real data in `%APPDATA%\dlb\Spotify Pomodoro`.
 - To show a particular state, write to the scratch database's `kv` table (`settings`, `timer`) before launching.
 
