@@ -4,8 +4,9 @@ A native desktop pomodoro timer in Rust (iced) that controls the local Spotify a
 
 ## Workflow
 
-- Commit straight to `staging`. No feature branches, no pull requests.
-- The only PR is the release PR from `staging` into `main`, opened after the owner approves the work on `staging`. Don't open it, bump the version or push to `main` unprompted.
+- Work goes to `staging`: commit straight to it. A pull request into `staging` is also fine.
+- `main` is only for publishing. The only way in is a pull request from `staging`, merged with a merge commit (never squash or rebase). Merging it runs `publish.yml`, which builds and publishes the release. Don't open that pull request, bump the version or merge it unprompted.
+- Nothing runs automatically on `staging`; run the checks below yourself.
 - Use conventional commit subjects (`feat:`, `fix:`, `docs:`, `chore:`).
 - User-visible changes get a line in `CHANGELOG.md` under `[Unreleased]`.
 

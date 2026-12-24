@@ -27,7 +27,7 @@ Windows 10 or 11, 64-bit.
 
 Download `spotify-pomodoro-<version>-windows-x64.exe` from the [latest release](https://github.com/dlb-technologies-llc/spotify-pomodoro/releases/latest) and run it. There is no installer; put the file wherever you like. Windows may warn that the app is from an unknown publisher because the file is not signed.
 
-To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md). Work happens on the `staging` branch; `main` is the latest release.
 
 ## Spotify
 
