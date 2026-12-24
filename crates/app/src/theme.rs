@@ -1,6 +1,6 @@
 //! Colours and widget styles.
 
-use iced::widget::{button, container, pick_list, slider, text_input};
+use iced::widget::{button, container, pick_list, slider, text_input, toggler};
 use iced::{Background, Border, Color, Font, Shadow, Theme, Vector, font};
 use pomodoro_core::settings::Appearance;
 use pomodoro_core::timer::Phase;
@@ -17,6 +17,27 @@ pub const MONO: Font = Font {
     family: font::Family::Name("DM Mono"),
     ..Font::DEFAULT
 };
+
+/// The rounded font used for everything that is not a number on a clock.
+pub const ROUND: Font = Font::with_name("Varela Round");
+
+/// The sizes every screen shares, so things line up.
+pub mod size {
+    /// Section titles and captions.
+    pub const SMALL: f32 = 12.0;
+    /// Labels, buttons and values.
+    pub const TEXT: f32 = 14.0;
+    /// The height of one control, and of one settings row.
+    pub const CONTROL: f32 = 34.0;
+    /// Space between the window edge and its contents, and between cards.
+    pub const EDGE: f32 = 18.0;
+    /// Space inside a card.
+    pub const CARD: f32 = 16.0;
+    /// Space between rows inside a card.
+    pub const ROW: f32 = 10.0;
+    /// How round a card's corners are.
+    pub const ROUND: f32 = 20.0;
+}
 
 pub const fn rgb(hex: u32) -> Color {
     Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -112,12 +133,12 @@ impl Look {
             border: Border {
                 color: alpha(self.text, 0.08),
                 width: 1.0,
-                radius: 14.0.into(),
+                radius: size::ROUND.into(),
             },
             shadow: Shadow {
-                color: alpha(Color::BLACK, if self.dark { 0.35 } else { 0.10 }),
-                offset: Vector::new(0.0, 6.0),
-                blur_radius: 24.0,
+                color: alpha(Color::BLACK, if self.dark { 0.22 } else { 0.07 }),
+                offset: Vector::new(0.0, 4.0),
+                blur_radius: 18.0,
             },
             snap: false,
         }
@@ -195,22 +216,73 @@ impl Look {
         }
     }
 
-    /// A text-only button for less important actions.
-    pub fn ghost(self) -> impl Fn(&Theme, button::Status) -> button::Style {
-        move |_, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Background::Color(alpha(self.text, 0.08))),
-            text_color: if matches!(status, button::Status::Disabled) {
-                alpha(self.muted, 0.5)
-            } else {
-                self.muted
-            },
+    /// The rounded track that holds the screen tabs.
+    pub fn pill(self) -> impl Fn(&Theme) -> container::Style {
+        move |_| container::Style {
+            text_color: Some(self.text),
+            background: Some(Background::Color(alpha(
+                self.surface,
+                if self.dark { 0.62 } else { 0.80 },
+            ))),
             border: Border {
-                radius: 8.0.into(),
-                ..Border::default()
+                color: alpha(self.text, 0.07),
+                width: 1.0,
+                radius: 999.0.into(),
             },
-            shadow: Shadow::default(),
-            snap: false,
+            ..container::Style::default()
+        }
+    }
+
+    /// One screen tab inside the [`pill`](Self::pill).
+    pub fn tab(self, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: match (selected, hovered) {
+                    (true, _) => Some(Background::Color(alpha(self.accent, 0.24))),
+                    (false, true) => Some(Background::Color(alpha(self.text, 0.07))),
+                    (false, false) => None,
+                },
+                text_color: if selected { self.accent } else { self.muted },
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                shadow: Shadow::default(),
+                snap: false,
+            }
+        }
+    }
+
+    /// An on/off switch, as tall as the text beside it deserves.
+    pub fn switch(self) -> impl Fn(&Theme, toggler::Status) -> toggler::Style {
+        move |_, status| {
+            let (on, hovered) = match status {
+                toggler::Status::Active { is_toggled } => (is_toggled, false),
+                toggler::Status::Hovered { is_toggled } => (is_toggled, true),
+                toggler::Status::Disabled { is_toggled } => (is_toggled, false),
+            };
+            let track = match (on, hovered) {
+                (true, false) => self.accent,
+                (true, true) => mix(self.accent, self.text, 0.12),
+                (false, false) => alpha(self.text, 0.16),
+                (false, true) => alpha(self.text, 0.24),
+            };
+            toggler::Style {
+                background: Background::Color(track),
+                background_border_width: 0.0,
+                background_border_color: Color::TRANSPARENT,
+                foreground: Background::Color(if self.dark && !on {
+                    self.text
+                } else {
+                    Color::WHITE
+                }),
+                foreground_border_width: 0.0,
+                foreground_border_color: Color::TRANSPARENT,
+                text_color: Some(self.text),
+                border_radius: None,
+                padding_ratio: 0.14,
+            }
         }
     }
 
@@ -224,7 +296,7 @@ impl Look {
                     alpha(self.text, 0.12)
                 },
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 12.0.into(),
             },
             icon: self.muted,
             placeholder: alpha(self.muted, 0.7),
@@ -234,24 +306,29 @@ impl Look {
     }
 
     pub fn slider(self) -> impl Fn(&Theme, slider::Status) -> slider::Style {
-        move |_, _| slider::Style {
-            rail: slider::Rail {
-                backgrounds: (
-                    Background::Color(self.accent),
-                    Background::Color(alpha(self.text, 0.14)),
-                ),
-                width: 4.0,
-                border: Border {
-                    radius: 2.0.into(),
-                    ..Border::default()
+        move |_, status| {
+            let held = !matches!(status, slider::Status::Active);
+            slider::Style {
+                rail: slider::Rail {
+                    backgrounds: (
+                        Background::Color(self.accent),
+                        Background::Color(alpha(self.text, 0.14)),
+                    ),
+                    width: 6.0,
+                    border: Border {
+                        radius: 3.0.into(),
+                        ..Border::default()
+                    },
                 },
-            },
-            handle: slider::Handle {
-                shape: slider::HandleShape::Circle { radius: 7.0 },
-                background: Background::Color(self.text),
-                border_width: 0.0,
-                border_color: Color::TRANSPARENT,
-            },
+                handle: slider::Handle {
+                    shape: slider::HandleShape::Circle {
+                        radius: if held { 9.0 } else { 8.0 },
+                    },
+                    background: Background::Color(Color::WHITE),
+                    border_width: 2.0,
+                    border_color: self.accent,
+                },
+            }
         }
     }
 
@@ -264,7 +341,7 @@ impl Look {
             border: Border {
                 color: alpha(self.text, 0.12),
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 12.0.into(),
             },
         }
     }

@@ -17,7 +17,7 @@ use pomodoro_core::music::MusicCommand;
 use pomodoro_core::settings::{
     AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Settings, Visual,
 };
-use pomodoro_core::stats::{Stats, compute_stats};
+use pomodoro_core::stats::{Stats, YearStats, compute_stats, year_stats};
 use pomodoro_core::timer::{Phase, Preset, TimerConfig};
 use pomodoro_store::{SETTINGS_KEY, Store, TIMER_KEY};
 
@@ -30,7 +30,9 @@ use crate::tray::{Tray, TrayAction};
 /// The size the window opens at.
 pub const WINDOW_SIZE: Size = Size::new(440.0, 720.0);
 const MIN_SIZE: Size = Size::new(380.0, 620.0);
-const MINI_SIZE: Size = Size::new(340.0, 92.0);
+const MINI_SIZE: Size = Size::new(360.0, 108.0);
+/// How long the volume control trusts the hand over what Spotify reports.
+const VOLUME_HOLD: Duration = Duration::from_millis(900);
 
 /// How the app was asked to start.
 #[derive(Clone, Debug, Default)]
@@ -144,6 +146,9 @@ pub struct App {
 
     stats: Stats,
     year: i32,
+    year_stats: YearStats,
+    /// The volume last set by hand, shown until Spotify catches up.
+    volume_hold: Option<(f32, Instant)>,
 
     screenshot: Option<PathBuf>,
     start_mini: bool,
@@ -218,11 +223,29 @@ impl App {
             notice: None,
             stats: Stats::default(),
             year: Local::now().year(),
+            year_stats: YearStats::default(),
+            volume_hold: None,
             screenshot: options.screenshot.clone(),
             start_mini: options.mini,
         };
         if !on_disk {
             app.notify_user("Your history can't be saved right now, but the timer still works.");
+        }
+        // Opening the app never starts the clock: a session left running when
+        // the app last closed is wrapped up where it stood. Pictures taken for
+        // development keep it, so a running timer can be shown.
+        if options.screenshot.is_none() {
+            for effect in app.engine.stop() {
+                match effect {
+                    Effect::Record(op) => {
+                        let _ = app.store.apply(&op, now_ms());
+                    }
+                    Effect::Persist => {
+                        let _ = app.store.set(TIMER_KEY, &app.engine.snapshot());
+                    }
+                    Effect::Music(_) | Effect::Chime | Effect::Notify { .. } => {}
+                }
+            }
         }
         app.refresh_stats();
         app.sync_ambient();
@@ -262,7 +285,18 @@ impl App {
     fn refresh_stats(&mut self) {
         if let Ok(records) = self.store.records() {
             self.stats = compute_stats(&records, &Local::now());
+            self.year_stats = year_stats(&records, self.year, &Local);
         }
+    }
+
+    /// Spotify's volume, preferring a value just set by hand so the control
+    /// follows the pointer instead of waiting for Spotify to report back.
+    fn volume(&self) -> Option<f32> {
+        let reported = self.status.volume?;
+        Some(match self.volume_hold {
+            Some((held, since)) if since.elapsed() < VOLUME_HOLD => held,
+            _ => reported,
+        })
     }
 
     /// Starts, changes or stops the ambient sound to match settings and phase.
@@ -570,6 +604,9 @@ impl App {
             Message::DragWindow => self.window.map_or_else(Task::none, window::drag),
             Message::Quit => self.quit(),
             Message::Player(command) => {
+                if let player::Command::SetVolume(volume) = command {
+                    self.volume_hold = Some((volume, Instant::now()));
+                }
                 self.player.send(command);
                 Task::none()
             }
@@ -607,6 +644,7 @@ impl App {
             Message::Ignore => Task::none(),
             Message::Year(year) => {
                 self.year = year;
+                self.refresh_stats();
                 Task::none()
             }
             Message::Export => Task::perform(
@@ -834,7 +872,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_timer_survives_a_restart() {
+    fn opening_the_app_never_starts_the_clock() {
         let (mut app, dir) = app("resume");
         let _ = app.update(Message::Start);
         drop(app);
@@ -842,10 +880,10 @@ mod tests {
             data_dir: Some(dir.clone()),
             ..Options::default()
         };
-        let mut app = App::boot(&options).0;
-        assert_eq!(app.engine.state().phase, Phase::Focus);
-        assert!(app.engine.state().running);
-        let _ = app.update(Message::Stop);
+        // The session left running was wrapped up and kept.
+        let app = App::boot(&options).0;
+        assert_eq!(app.engine.state().phase, Phase::Idle);
+        assert!(!app.engine.state().running);
         assert_eq!(app.stats.completed_pomodoros, 1);
         drop(app);
         let _ = std::fs::remove_dir_all(dir);

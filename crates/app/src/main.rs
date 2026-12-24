@@ -119,6 +119,8 @@ fn main() -> iced::Result {
         .subscription(App::subscription)
         .font(include_bytes!("../assets/fonts/DMMono-Light.ttf").as_slice())
         .font(include_bytes!("../assets/fonts/DMMono-Regular.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/VarelaRound-Regular.ttf").as_slice())
+        .default_font(theme::ROUND)
         .antialiasing(true)
         .exit_on_close_request(false)
         .window(window::Settings {

@@ -211,6 +211,86 @@ pub fn compute_stats<Tz: TimeZone>(records: &Records, now: &DateTime<Tz>) -> Sta
     }
 }
 
+/// A gentle look back at one calendar year.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct YearStats {
+    /// Pomodoros finished in the year.
+    pub sessions: u32,
+    pub focus_seconds: i64,
+    pub break_seconds: i64,
+    /// Focus time spent past the bell, still in the flow.
+    pub extra_focus_seconds: i64,
+    /// Break time taken past the bell.
+    pub extra_break_seconds: i64,
+    /// Days with any focus time.
+    pub active_days: u32,
+    /// The most days in a row with focus time.
+    pub longest_run: u32,
+    /// The longest single stretch of focus.
+    pub longest_focus_seconds: i64,
+    /// Focus seconds by the hour of day they started in.
+    pub by_hour: [i64; 24],
+    /// Focus seconds by weekday, Sunday first.
+    pub by_weekday: [i64; 7],
+}
+
+impl YearStats {
+    fn busiest(values: &[i64]) -> Option<usize> {
+        let (index, &most) = values.iter().enumerate().max_by_key(|(_, v)| **v)?;
+        (most > 0).then_some(index)
+    }
+
+    /// The hour of day with the most focus time, if there is any.
+    pub fn favourite_hour(&self) -> Option<usize> {
+        Self::busiest(&self.by_hour)
+    }
+
+    /// The weekday with the most focus time, Sunday being 0.
+    pub fn favourite_weekday(&self) -> Option<usize> {
+        Self::busiest(&self.by_weekday)
+    }
+}
+
+/// Sums up the sessions finished in `year`, using `zone` for day boundaries.
+pub fn year_stats<Tz: TimeZone>(records: &Records, year: i32, zone: &Tz) -> YearStats {
+    let local = |millis: i64| zone.timestamp_millis_opt(millis).single();
+    let in_year = |session: &&Session| {
+        session.completed
+            && session
+                .completed_at
+                .and_then(local)
+                .is_some_and(|at| at.year() == year)
+    };
+    let mut stats = YearStats::default();
+    let mut days = BTreeSet::new();
+    for session in records.focus_sessions.iter().filter(in_year) {
+        stats.focus_seconds += session.elapsed_seconds;
+        stats.extra_focus_seconds += session.overtime();
+        stats.longest_focus_seconds = stats.longest_focus_seconds.max(session.elapsed_seconds);
+        if let Some(done) = session.completed_at.and_then(local) {
+            days.insert(done.date_naive().num_days_from_ce());
+        }
+        if let Some(started) = local(session.started_at) {
+            stats.by_hour[started.hour() as usize] += session.elapsed_seconds;
+            stats.by_weekday[started.weekday().num_days_from_sunday() as usize] +=
+                session.elapsed_seconds;
+        }
+    }
+    for session in records.break_sessions.iter().filter(in_year) {
+        stats.break_seconds += session.elapsed_seconds;
+        stats.extra_break_seconds += session.overtime();
+    }
+    stats.sessions = records
+        .pomodoros
+        .iter()
+        .filter_map(|p| p.completed_at.and_then(local))
+        .filter(|at| at.year() == year)
+        .count() as u32;
+    stats.active_days = days.len() as u32;
+    stats.longest_run = longest_run(&days);
+    stats
+}
+
 /// One row of the history list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryEntry {
@@ -299,6 +379,32 @@ mod tests {
         };
         records.focus_sessions.push(session("f", 1500, 1620));
         records.break_sessions.push(session("b", 300, 300));
+    }
+
+    #[test]
+    fn a_year_is_summed_up_on_its_own() {
+        let now = noon();
+        let at = now.timestamp_millis();
+        let mut records = Records::default();
+        add(&mut records, "today", at);
+        add(&mut records, "yesterday", at - DAY);
+        add(&mut records, "last-year", at - 200 * DAY);
+
+        let year = year_stats(&records, 2026, &Utc);
+        assert_eq!(year.sessions, 2);
+        assert_eq!(year.focus_seconds, 2 * 1620);
+        assert_eq!(year.extra_focus_seconds, 2 * 120);
+        assert_eq!(year.break_seconds, 600);
+        assert_eq!((year.active_days, year.longest_run), (2, 2));
+        assert_eq!(year.longest_focus_seconds, 1620);
+        // Both started at 11:00, on a Wednesday and a Tuesday.
+        assert_eq!(year.favourite_hour(), Some(11));
+        assert_eq!(year.by_weekday[3], 1620);
+
+        assert_eq!(year_stats(&records, 2025, &Utc).sessions, 1);
+        let empty = year_stats(&records, 2020, &Utc);
+        assert_eq!(empty, YearStats::default());
+        assert_eq!(empty.favourite_hour(), None);
     }
 
     #[test]

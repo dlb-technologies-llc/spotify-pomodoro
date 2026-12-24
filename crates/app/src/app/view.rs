@@ -1,4 +1,5 @@
-//! The timer screen, the now-playing panel and the mini mode.
+//! The frame every screen shares, the timer screen, the now-playing card and
+//! the mini mode.
 
 use iced::widget::{
     button, canvas, column, container, image, mouse_area, row, shader, slider, space, stack, text,
@@ -11,8 +12,8 @@ use pomodoro_core::timer::{Phase, Preset};
 
 use super::{App, Change, Message, Screen};
 use crate::player::Command;
-use crate::ring::{Glyph, Icon, Ring};
-use crate::theme::{Look, MONO, MONO_LIGHT, alpha};
+use crate::ring::{Buddy, Glyph, Icon, Ring};
+use crate::theme::{Look, MONO, MONO_LIGHT, alpha, size};
 use crate::visual::{Backdrop, Halo, Scene};
 
 /// Diameter of the progress ring, and the side of the square around it
@@ -20,22 +21,49 @@ use crate::visual::{Backdrop, Halo, Scene};
 const RING: f32 = 280.0;
 const HALO: f32 = 344.0;
 
+/// `focus` becomes `Focus`.
+fn capitalised(word: &str) -> String {
+    let mut letters = word.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// A quiet pill button, the height of every other control.
+pub(super) fn pill_button<'a>(
+    look: Look,
+    label: &'a str,
+    selected: bool,
+    message: Message,
+) -> iced::widget::Button<'a, Message> {
+    button(container(text(label).size(size::TEXT)).center_y(Length::Fill))
+        .padding([0, 16])
+        .height(size::CONTROL)
+        .style(look.chip(selected))
+        .on_press(message)
+}
+
 /// A number you can type, with a button either side to nudge it by `step`.
 pub(super) fn stepper(
     look: Look,
     value: u32,
-    unit: &'static str,
     step: u32,
     (min, max): (u32, u32),
     change: fn(u32) -> Change,
 ) -> Element<'static, Message> {
     let nudge = |label: &'static str, target: Option<u32>| {
-        button(text(label).size(16).center().width(Length::Fill))
-            .padding(0)
-            .width(30)
-            .height(30)
-            .style(look.chip(false))
-            .on_press_maybe(target.map(|next| Message::Change(change(next))))
+        button(
+            text(label)
+                .size(17)
+                .center()
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .padding(0)
+        .width(size::CONTROL)
+        .height(size::CONTROL)
+        .style(look.chip(false))
+        .on_press_maybe(target.map(|next| Message::Change(change(next))))
     };
     // Buttons snap to multiples of the step, so 25 goes to 30, not 26.
     let down = (value > min).then(|| (value.saturating_sub(1) / step * step).max(min));
@@ -51,44 +79,59 @@ pub(super) fn stepper(
             })
             .font(MONO)
             .size(15)
-            .padding([6, 4])
-            .width(48)
+            .padding([7, 4])
+            .width(54)
             .align_x(Alignment::Center)
             .style(look.input()),
         nudge("+", up),
-        text(unit).size(12).color(look.muted).width(44),
     ]
     .spacing(6)
     .align_y(Alignment::Center)
     .into()
 }
 
-/// A round button holding one transport symbol.
-fn icon_button<'a>(glyph: Glyph, look: Look, size: f32, message: Message) -> Element<'a, Message> {
+/// A round button holding one symbol.
+fn icon_button<'a>(glyph: Glyph, look: Look, message: Message) -> Element<'a, Message> {
+    const SYMBOL: f32 = 14.0;
     button(
         canvas(Icon {
             glyph,
             color: look.text,
         })
-        .width(size)
-        .height(size),
+        .width(SYMBOL)
+        .height(SYMBOL),
     )
-    .padding(9)
+    .padding((size::CONTROL - SYMBOL) / 2.0)
     .style(look.chip(false))
     .on_press(message)
     .into()
 }
 
 impl App {
-    /// The window contents with the animated background behind them.
+    /// The window: the animated background, the bar of tabs, then one screen.
     pub(super) fn full_view(&self) -> Element<'_, Message> {
         let look = self.look();
-        let content: Element<'_, Message> = match self.screen {
+        let screen: Element<'_, Message> = match self.screen {
             Screen::Timer => self.timer_view(),
             Screen::Settings => self.settings_view(),
             Screen::Stats => self.stats_view(),
         };
-        let content = container(content).width(Length::Fill).height(Length::Fill);
+        let mut page = column![
+            self.top_bar(),
+            container(screen).width(Length::Fill).height(Length::Fill)
+        ];
+        if let Some((notice, _)) = &self.notice {
+            page = page.push(
+                container(
+                    container(text(notice.as_str()).size(13))
+                        .padding([10, 16])
+                        .style(look.panel()),
+                )
+                .center_x(Length::Fill)
+                .padding(Padding::from([0.0, size::EDGE]).bottom(size::EDGE)),
+            );
+        }
+        let content = container(page).width(Length::Fill).height(Length::Fill);
 
         if self.settings().visual == Visual::Off {
             return content.style(look.backdrop()).into();
@@ -97,6 +140,47 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill);
         stack![background, content].into()
+    }
+
+    /// The companion, the three screens as tabs, and the way into mini mode.
+    fn top_bar(&self) -> Element<'_, Message> {
+        let look = self.look();
+        let tab = |label: &'static str, screen: Screen| {
+            button(container(text(label).size(13)).center_y(Length::Fill))
+                .padding([0, 16])
+                .height(30)
+                .style(look.tab(self.screen == screen))
+                .on_press(Message::Go(screen))
+        };
+        let tabs = container(
+            row![
+                tab("Timer", Screen::Timer),
+                tab("Stats", Screen::Stats),
+                tab("Settings", Screen::Settings),
+            ]
+            .spacing(2),
+        )
+        .padding(4)
+        .style(look.pill());
+        let buddy = canvas(Buddy {
+            resting: self.engine.state().phase.is_break(),
+            time: self.time(),
+            look,
+        })
+        .width(size::CONTROL)
+        .height(size::CONTROL);
+        let bar = row![
+            buddy,
+            space().width(Length::Fill),
+            tabs,
+            space().width(Length::Fill),
+            icon_button(Glyph::Small, look, Message::ToggleMini),
+        ]
+        .align_y(Alignment::Center);
+        container(container(bar).max_width(560))
+            .center_x(Length::Fill)
+            .padding(Padding::from([14.0, size::EDGE]).bottom(6.0))
+            .into()
     }
 
     /// What the shaders draw from this frame.
@@ -115,55 +199,62 @@ impl App {
     pub(super) fn timer_steppers(&self) -> Vec<Element<'_, Message>> {
         let look = self.look();
         let timer = self.settings().timer;
-        let line =
-            |label: &'static str, control: Element<'static, Message>| -> Element<'_, Message> {
-                row![
-                    text(label).size(14).color(look.text).width(Length::Fill),
-                    control
-                ]
-                .align_y(Alignment::Center)
-                .into()
-            };
+        let line = |label: &'static str,
+                    unit: &'static str,
+                    control: Element<'static, Message>|
+         -> Element<'_, Message> {
+            row![
+                text(label).size(size::TEXT).color(look.text),
+                text(unit).size(size::SMALL).color(look.muted),
+                space().width(Length::Fill),
+                control
+            ]
+            .spacing(8)
+            .height(size::CONTROL)
+            .align_y(Alignment::Center)
+            .into()
+        };
+        let minutes = (1, 240);
         vec![
             line(
                 "Focus",
+                "minutes",
                 stepper(
                     look,
                     timer.focus_seconds / 60,
-                    "min",
                     5,
-                    (1, 240),
+                    minutes,
                     Change::FocusMinutes,
                 ),
             ),
             line(
                 "Break",
+                "minutes",
                 stepper(
                     look,
                     timer.break_seconds / 60,
-                    "min",
                     1,
-                    (1, 240),
+                    minutes,
                     Change::BreakMinutes,
                 ),
             ),
             line(
                 "Long break",
+                "minutes",
                 stepper(
                     look,
                     timer.long_break_seconds / 60,
-                    "min",
                     5,
-                    (1, 240),
+                    minutes,
                     Change::LongBreakMinutes,
                 ),
             ),
             line(
                 "Long break after",
+                "rounds",
                 stepper(
                     look,
                     timer.long_break_every,
-                    "rounds",
                     1,
                     (2, 12),
                     Change::LongBreakEvery,
@@ -175,52 +266,7 @@ impl App {
     fn timer_view(&self) -> Element<'_, Message> {
         let look = self.look();
         let state = self.engine.state();
-
-        let link = |label: &'static str, message: Message| {
-            button(text(label).size(13))
-                .padding([6, 10])
-                .style(look.ghost())
-                .on_press(message)
-        };
-        let hour = chrono::Timelike::hour(&chrono::Local::now());
-        let greeting = match hour {
-            5..=11 => "Good morning",
-            12..=17 => "Good afternoon",
-            18..=22 => "Good evening",
-            _ => "Up late? Be kind to yourself",
-        };
-        let top = row![
-            text(greeting).size(13).color(look.muted),
-            space().width(Length::Fill),
-            link("Stats", Message::Go(Screen::Stats)),
-            link("Settings", Message::Go(Screen::Settings)),
-            link("Mini", Message::ToggleMini),
-        ]
-        .align_y(Alignment::Center);
-
-        let chip =
-            |label: &'static str, selected: bool, message: Message| -> Element<'_, Message> {
-                button(text(label).size(13))
-                    .padding([6, 14])
-                    .style(look.chip(selected))
-                    .on_press(message)
-                    .into()
-            };
-        let presets = row(Preset::NAMED
-            .map(|preset| {
-                chip(
-                    preset.label(),
-                    state.config.preset == preset,
-                    Message::Change(Change::Preset(preset)),
-                )
-            })
-            .into_iter()
-            .chain([chip(
-                "Custom",
-                state.config.preset == Preset::Custom,
-                Message::Builder(!self.builder || state.config.preset != Preset::Custom),
-            )]))
-        .spacing(6);
+        let idle = state.phase == Phase::Idle;
 
         let middle: Element<'_, Message> = if self.builder {
             let mut body = column![
@@ -228,24 +274,16 @@ impl App {
                 text("Whatever rhythm suits you today.")
                     .size(13)
                     .color(look.muted),
+                space().height(2),
             ]
-            .spacing(14);
+            .spacing(size::ROW);
             for line in self.timer_steppers() {
                 body = body.push(line);
             }
-            body = body.push(
-                container(
-                    button(text("Looks good").size(15).center().width(Length::Fill))
-                        .padding([10, 24])
-                        .width(160)
-                        .style(look.primary_button())
-                        .on_press(Message::Builder(false)),
-                )
-                .center_x(Length::Fill),
-            );
             container(body)
                 .padding(20)
-                .width(HALO)
+                .width(Length::Fill)
+                .max_width(400)
                 .style(look.panel())
                 .into()
         } else {
@@ -253,17 +291,21 @@ impl App {
         };
 
         let primary = |label: &'static str, message: Message| {
-            button(text(label).size(16).center().width(Length::Fill))
-                .padding([12, 28])
-                .width(180)
-                .style(look.primary_button())
-                .on_press(message)
+            button(
+                text(label)
+                    .size(16)
+                    .center()
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            )
+            .padding(0)
+            .width(190)
+            .height(48)
+            .style(look.primary_button())
+            .on_press(message)
         };
-        let wrap_up = button(text("Wrap up").size(14))
-            .padding([10, 18])
-            .style(look.chip(false))
-            .on_press(Message::Stop);
         let controls: Element<'_, Message> = match (state.phase, state.running) {
+            _ if self.builder => primary("Looks good", Message::Builder(false)).into(),
             (Phase::Idle, _) => primary("Start focus", Message::Start).into(),
             (phase, running) => row![
                 primary(
@@ -278,49 +320,73 @@ impl App {
                         Message::Start
                     },
                 ),
-                wrap_up,
+                button(container(text("Wrap up").size(size::TEXT)).center_y(Length::Fill))
+                    .padding([0, 20])
+                    .height(48)
+                    .style(look.chip(false))
+                    .on_press(Message::Stop),
             ]
             .spacing(10)
             .align_y(Alignment::Center)
             .into(),
         };
 
-        // A quiet note of what has been done, with nothing to measure up to.
-        let today = &self.stats.today;
-        let summary = match today.pomodoros {
-            0 => String::new(),
-            1 => format!(
-                "1 session today · {} of focus",
-                format_duration(today.focus_seconds)
-            ),
-            n => format!(
-                "{n} sessions today · {} of focus",
-                format_duration(today.focus_seconds)
-            ),
+        // The rhythms are only offered while nothing is running, so a
+        // session in progress has nothing to fiddle with.
+        let below: Element<'_, Message> = if idle {
+            row(Preset::NAMED
+                .map(|preset| {
+                    pill_button(
+                        look,
+                        preset.label(),
+                        state.config.preset == preset && !self.builder,
+                        Message::Change(Change::Preset(preset)),
+                    )
+                    .into()
+                })
+                .into_iter()
+                .chain([pill_button(
+                    look,
+                    "Custom",
+                    state.config.preset == Preset::Custom || self.builder,
+                    Message::Builder(!self.builder),
+                )
+                .into()]))
+            .spacing(6)
+            .into()
+        } else {
+            // A quiet note of what has been done, with nothing to measure up to.
+            let today = &self.stats.today;
+            let note = match today.pomodoros {
+                0 => "Enjoy this one.".to_string(),
+                1 => format!(
+                    "1 session today · {} of focus",
+                    format_duration(today.focus_seconds)
+                ),
+                n => format!(
+                    "{n} sessions today · {} of focus",
+                    format_duration(today.focus_seconds)
+                ),
+            };
+            container(text(note).size(13).color(look.muted))
+                .center_y(size::CONTROL)
+                .into()
         };
 
-        let mut page = column![
-            top,
-            presets,
-            space().height(Length::FillPortion(1)),
+        let page = column![
+            space().height(Length::FillPortion(2)),
             middle,
+            below,
+            space().height(6),
             controls,
-            text(summary).size(13).color(look.muted),
-            space().height(Length::FillPortion(1)),
+            space().height(Length::FillPortion(3)),
+            self.now_playing(),
         ]
-        .spacing(14)
+        .spacing(size::ROW)
         .align_x(Alignment::Center);
-        if let Some((notice, _)) = &self.notice {
-            page = page.push(
-                container(text(notice.as_str()).size(13))
-                    .padding([8, 14])
-                    .style(look.panel()),
-            );
-        }
-        page = page.push(self.now_playing());
-        container(page.max_width(520))
+        container(page.max_width(560))
             .center_x(Length::Fill)
-            .padding(18)
+            .padding(Padding::from([0.0, size::EDGE]).bottom(size::EDGE))
             .into()
     }
 
@@ -352,13 +418,19 @@ impl App {
         }))
         .spacing(7);
 
+        let hour = chrono::Timelike::hour(&chrono::Local::now());
         let phase_label = match (state.phase, state.is_overtime()) {
-            (Phase::Idle, _) => "ready when you are".to_string(),
-            (phase, true) => format!("{} · take your time", phase.label()),
-            (phase, false) => phase.label().to_string(),
+            (Phase::Idle, _) => match hour {
+                5..=11 => "Good morning".to_string(),
+                12..=17 => "Good afternoon".to_string(),
+                18..=22 => "Good evening".to_string(),
+                _ => "Up late? Be kind to yourself".to_string(),
+            },
+            (phase, true) => format!("{} · take your time", capitalised(phase.label())),
+            (phase, false) => capitalised(phase.label()),
         };
         let clock = column![
-            text(phase_label.to_uppercase()).size(12).color(look.muted),
+            text(phase_label).size(14).color(look.muted),
             text(state.display_time())
                 .size(64)
                 .font(MONO_LIGHT)
@@ -390,7 +462,7 @@ impl App {
         .into()
     }
 
-    /// What Spotify is playing, with transport and volume controls.
+    /// What Spotify is playing: the whole name, then the buttons and volume.
     fn now_playing(&self) -> Element<'_, Message> {
         let look = self.look();
         if !self.settings().music.enabled {
@@ -399,32 +471,32 @@ impl App {
         if !self.status.available {
             return container(
                 row![
-                    text("Spotify isn't open").size(14).color(look.muted),
+                    text("Spotify isn't open")
+                        .size(size::TEXT)
+                        .color(look.muted),
                     space().width(Length::Fill),
-                    button(text("Open Spotify").size(13))
-                        .padding([7, 14])
-                        .style(look.chip(false))
-                        .on_press(Message::OpenSpotify),
+                    pill_button(look, "Open Spotify", false, Message::OpenSpotify),
                 ]
                 .align_y(Alignment::Center),
             )
-            .padding(14)
+            .padding(size::CARD)
             .width(Length::Fill)
             .style(look.panel())
             .into();
         }
 
+        const ART: f32 = 48.0;
         let art: Element<'_, Message> = match &self.artwork {
             Some(handle) => image(handle.clone())
-                .width(52)
-                .height(52)
-                .border_radius(8)
+                .width(ART)
+                .height(ART)
+                .border_radius(12)
                 .into(),
-            None => container(space().width(52).height(52))
+            None => container(space().width(ART).height(ART))
                 .style(move |_| container::Style {
                     background: Some(Background::Color(alpha(look.accent, 0.25))),
                     border: Border {
-                        radius: 8.0.into(),
+                        radius: 12.0.into(),
                         ..Border::default()
                     },
                     ..container::Style::default()
@@ -436,26 +508,16 @@ impl App {
         } else {
             (self.status.title.as_str(), self.status.artist.as_str())
         };
+        // Long names wrap onto more lines instead of being cut off.
         let names = column![
-            text(title)
-                .size(15)
-                .color(look.text)
-                .wrapping(text::Wrapping::None),
-            text(artist)
-                .size(13)
-                .color(look.muted)
-                .wrapping(text::Wrapping::None),
+            text(title).size(15).color(look.text),
+            text(artist).size(13).color(look.muted),
         ]
         .spacing(3)
-        .width(Length::Fill)
-        .clip(true);
-        let transport = row![
-            icon_button(
-                Glyph::Previous,
-                look,
-                14.0,
-                Message::Player(Command::Previous)
-            ),
+        .width(Length::Fill);
+
+        let mut controls = row![
+            icon_button(Glyph::Previous, look, Message::Player(Command::Previous)),
             icon_button(
                 if self.status.playing {
                     Glyph::Pause
@@ -463,46 +525,44 @@ impl App {
                     Glyph::Play
                 },
                 look,
-                16.0,
                 Message::Player(Command::TogglePlay),
             ),
-            icon_button(Glyph::Next, look, 14.0, Message::Player(Command::Next)),
+            icon_button(Glyph::Next, look, Message::Player(Command::Next)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
-
-        let mut panel = column![
-            row![art, names, transport]
-                .spacing(12)
-                .align_y(Alignment::Center)
-        ]
-        .spacing(10);
-        if let Some(volume) = self.status.volume {
-            panel = panel.push(
-                row![
-                    text("Volume").size(12).color(look.muted),
-                    slider(0.0..=1.0, volume, |v| Message::Player(Command::SetVolume(
-                        v
-                    )))
-                    .step(0.01_f32)
+        if let Some(volume) = self.volume() {
+            controls = controls
+                .push(space().width(6))
+                .push(
+                    slider(0.0..=1.0, volume, |v| {
+                        Message::Player(Command::SetVolume(v))
+                    })
+                    .step(0.002_f32)
                     .style(look.slider()),
+                )
+                .push(
                     text(format!("{:>3.0}", volume * 100.0))
-                        .size(12)
+                        .size(size::SMALL)
                         .font(MONO)
                         .color(look.muted),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-            );
+                );
         }
-        container(panel)
-            .padding(12)
-            .width(Length::Fill)
-            .style(look.panel())
-            .into()
+        container(
+            column![
+                row![art, names].spacing(12).align_y(Alignment::Center),
+                controls
+            ]
+            .spacing(12),
+        )
+        .padding(size::CARD)
+        .width(Length::Fill)
+        .style(look.panel())
+        .into()
     }
 
-    /// A small always-on-top strip: the clock and the main action.
+    /// A small always-on-top card: the clock and main action, with what is
+    /// playing written out in full underneath.
     pub(super) fn mini_view(&self) -> Element<'_, Message> {
         let look = self.look();
         let state = self.engine.state();
@@ -511,41 +571,34 @@ impl App {
             (Phase::Focus, true) => ("Break", Message::Skip),
             (_, true) => ("Focus", Message::Skip),
         };
-        let track = if self.status.title.is_empty() {
-            state.phase.label().to_uppercase()
+        let phase = if state.phase == Phase::Idle {
+            "Ready when you are".to_string()
         } else {
-            format!(
-                "{} · {}",
-                state.phase.label().to_uppercase(),
-                self.status.title
-            )
+            capitalised(state.phase.label())
         };
-        let content = row![
-            column![
-                text(state.display_time())
-                    .size(30)
-                    .font(MONO_LIGHT)
-                    .color(look.text),
-                text(track)
-                    .size(11)
-                    .color(look.muted)
-                    .wrapping(text::Wrapping::None),
-            ]
-            .spacing(2)
-            .width(Length::Fill)
-            .clip(true),
-            button(text(action.0).size(13))
-                .padding([7, 14])
+        let playing = !self.status.title.is_empty() && self.settings().music.enabled;
+        let under = if playing {
+            format!("{} · {}", self.status.title, self.status.artist)
+        } else {
+            phase
+        };
+        let top = row![
+            text(state.display_time())
+                .size(32)
+                .font(MONO_LIGHT)
+                .color(look.text),
+            space().width(Length::Fill),
+            button(container(text(action.0).size(13)).center_y(Length::Fill))
+                .padding([0, 16])
+                .height(size::CONTROL)
                 .style(look.primary_button())
                 .on_press(action.1),
-            button(text("Wrap up").size(13))
-                .padding([7, 10])
-                .style(look.ghost())
+            button(container(text("Wrap up").size(13)).center_y(Length::Fill))
+                .padding([0, 12])
+                .height(size::CONTROL)
+                .style(look.chip(false))
                 .on_press_maybe((state.phase != Phase::Idle).then_some(Message::Stop)),
-            button(text("Open").size(13))
-                .padding([7, 10])
-                .style(look.ghost())
-                .on_press(Message::ToggleMini),
+            icon_button(Glyph::Large, look, Message::ToggleMini),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -568,11 +621,20 @@ impl App {
                 .height(3)
                 .style(fill(alpha(look.text, 0.12))),
         ];
-        let strip = container(column![
-            container(content)
-                .padding(Padding::from([10, 14]))
-                .height(Length::Fill)
-                .center_y(Length::Fill),
+        let card = container(column![
+            container(
+                column![
+                    top,
+                    // Room for two lines, so a long name is still all there.
+                    container(text(under).size(size::SMALL).color(look.muted))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .clip(true),
+                ]
+                .spacing(6)
+            )
+            .padding(Padding::from([10, 14]).bottom(6))
+            .height(Length::Fill),
             bar
         ])
         .width(Length::Fill)
@@ -588,6 +650,6 @@ impl App {
             ..container::Style::default()
         });
         // Dragging anywhere that is not a button moves the window.
-        mouse_area(strip).on_press(Message::DragWindow).into()
+        mouse_area(card).on_press(Message::DragWindow).into()
     }
 }
