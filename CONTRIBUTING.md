@@ -31,7 +31,7 @@ target/x86_64-pc-windows-msvc/debug/spotify-pomodoro.exe
 - **The only pull request is the release PR**, from `staging` into `main`, opened once the work on `staging` has been approved.
 - To cut a release, bump `version` under `[workspace.package]` in `Cargo.toml` and date the entry in `CHANGELOG.md`, on `staging`, before opening the release PR. When it lands on `main`, CI tags `v<version>`, creates the GitHub release from the changelog and attaches the Windows `.exe`.
 
-CI runs on every push to `staging` and `main`.
+CI runs once per push. On `staging` it checks formatting, lint and tests. On `main` it only builds the release `.exe` and publishes it, because `main` only ever receives what `staging` has already passed.
 
 ## Checks
 
@@ -49,7 +49,7 @@ cargo xwin clippy -p spotify-pomodoro --target x86_64-pc-windows-msvc --all-targ
 cargo xwin test -p spotify-pomodoro --target x86_64-pc-windows-msvc --no-run   # then run the printed .exe
 ```
 
-CI runs all four on `windows-latest` and builds the release `.exe`. Renovate opens grouped dependency updates against `staging` on Mondays; iced upgrades wait for approval because its API changes between releases.
+CI runs the checks on `windows-latest`. Renovate opens grouped dependency updates against `staging` on Mondays; iced upgrades wait for approval because its API changes between releases.
 
 ### Checking the interface
 

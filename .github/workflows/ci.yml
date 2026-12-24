@@ -1,7 +1,9 @@
 name: CI
 
+# One run per push. Work is committed straight to staging, so there is no
+# pull_request trigger: the release pull request's branch is staging, which
+# has already been checked by its own push.
 on:
-  pull_request:
   push:
     branches: [main, staging]
   workflow_dispatch:
@@ -18,7 +20,7 @@ env:
 
 jobs:
   build:
-    name: Check, test and build (Windows)
+    name: Check or release (Windows)
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -38,17 +40,18 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p spotify-pomodoro
-      - uses: actions/upload-artifact@v7
-        with:
-          name: spotify-pomodoro-windows
-          path: target/release/spotify-pomodoro.exe
-          retention-days: 14
+      # staging: check the work. main only ever receives what staging has
+      # already passed, so it skips straight to building the release.
+      - if: github.ref != 'refs/heads/main'
+        run: cargo fmt --all --check
+      - if: github.ref != 'refs/heads/main'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: github.ref != 'refs/heads/main'
+        run: cargo test --workspace --locked
+      - if: github.ref == 'refs/heads/main'
+        run: cargo build --release --locked -p spotify-pomodoro
       - name: Release new versions from main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
