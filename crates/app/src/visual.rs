@@ -43,8 +43,10 @@ impl Scene {
         }
         let mode = match self.visual {
             Visual::Aurora | Visual::Off => 0.0,
-            Visual::Rings => 1.0,
+            Visual::Ripples => 1.0,
             Visual::Bars => 2.0,
+            Visual::Waves => 3.0,
+            Visual::Stars => 4.0,
         };
         Uniforms {
             rect: [0.0; 4],

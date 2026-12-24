@@ -22,7 +22,7 @@ A complete rewrite as a native desktop app in Rust, with a calmer, friendlier fe
 - Tray icon with a menu; closing the window keeps the timer running
 - Windows notification when time is up
 - Built-in ambient sound: rain, brown noise, pink noise and vinyl crackle, optionally only while focusing
-- Animated shader background, with rings or bars around the clock that react to what the PC is playing
+- Animated shader backgrounds that move slowly and never flicker: Aurora, Waves, Ripples, Stars, and Bars that rise with what the PC is playing
 - Light and dark colours
 - Stats show today in a sentence, each year as a calendar with a year picker, and a short list of what the year held, including extra time past the bell
 - One bar of tabs for Timer, Stats and Settings on every screen; screens fade and rise into place and the highlight glides between tabs

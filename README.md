@@ -15,7 +15,7 @@ Version 3 is a complete rewrite in Rust. Versions 1 and 2 were a self-hosted web
 - **Timer.** Short (15/3), Classic (25/5), Long (50/10), or Custom, which opens a small builder for your own rhythm. A long break comes every few rounds. A phase that reaches zero keeps counting up as overtime until you move on, unless you turn on auto-start.
 - **Spotify follows the timer.** Starting a pomodoro presses play. On a break the music can keep playing, fade down, pause, or switch playlist; back in focus it undoes that. The panel at the bottom shows the track and cover, with previous, play/pause, next and volume.
 - **Sound of its own.** Three chimes, and built-in ambient sound (rain, brown noise, pink noise, vinyl crackle) that can play only while you focus.
-- **Visuals.** An animated background, with optional rings or bars around the clock that move with whatever your PC is playing.
+- **Visuals.** A slow, calm animated background: Aurora, Waves, Ripples, Stars, or Bars that rise with whatever your PC is playing. Or none.
 - **Mini mode.** One always-on-top line with the clock, the track name drifting past, play or pause, and the main button. Drag it anywhere.
 - **Tray.** Closing the window keeps the timer running in the tray. Windows shows a notification when a phase ends.
 - **Stats.** Today in a sentence, each year as a calendar of small squares like a GitHub profile, and a short list of what the year held. No goals, no targets.

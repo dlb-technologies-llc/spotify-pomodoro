@@ -22,11 +22,11 @@ use pomodoro_core::stats::{Stats, YearStats, compute_stats, year_stats};
 use pomodoro_core::timer::{Phase, Preset, TimerConfig};
 use pomodoro_store::{SETTINGS_KEY, Store, TIMER_KEY};
 
-use crate::levels::Levels;
+use crate::levels::{Levels, Spectrum};
 use crate::player::{self, Player};
 use crate::sound::Sound;
 use crate::theme::Look;
-use crate::tokens::{motion, size};
+use crate::tokens::{self, motion, size};
 use crate::tray::{Tray, TrayAction};
 
 /// The size the window opens at.
@@ -160,6 +160,8 @@ pub struct App {
     arrival: Option<(f32, Instant)>,
     /// The shortcut waiting for its new key to be pressed.
     rebinding: Option<Shortcut>,
+    /// The sound levels as drawn: the latest heard, eased over time.
+    spectrum: Spectrum,
 
     screenshot: Option<PathBuf>,
     start_mini: bool,
@@ -238,6 +240,7 @@ impl App {
             volume_hold: None,
             arrival: None,
             rebinding: None,
+            spectrum: Spectrum::default(),
             screenshot: options.screenshot.clone(),
             start_mini: options.mini,
         };
@@ -605,6 +608,15 @@ impl App {
         match message {
             Message::Tick => self.tick(),
             Message::Frame(now) => {
+                // Ease towards the latest sound levels so the picture swells
+                // and settles instead of jumping with every beat.
+                let passed = now.saturating_duration_since(self.now).as_secs_f32();
+                let ease = 1.0 - (-passed / tokens::motion::SOUND_EASE).exp();
+                let heard = self.levels.get();
+                self.spectrum.level += (heard.level - self.spectrum.level) * ease;
+                for (shown, latest) in self.spectrum.bands.iter_mut().zip(heard.bands) {
+                    *shown += (latest - *shown) * ease;
+                }
                 self.now = now;
                 Task::none()
             }

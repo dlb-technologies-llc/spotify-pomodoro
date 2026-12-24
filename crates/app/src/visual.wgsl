@@ -21,8 +21,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 }
 
 // Integer hashing gives the same value for a grid point however it is
-// reached. Float hashes can differ by a hair between neighbouring cells on
-// some GPUs, which shows up as hard-edged blocks.
+// reached. It is only used to scatter stars, which never move, so nothing
+// here can flicker.
 fn hash(cell: vec2<i32>) -> f32 {
     let c = bitcast<vec2<u32>>(cell);
     var n = c.x * 1597334677u ^ c.y * 3812015801u;
@@ -32,76 +32,91 @@ fn hash(cell: vec2<i32>) -> f32 {
     return f32(n >> 8u) / 16777216.0;
 }
 
-fn noise(p: vec2<f32>) -> f32 {
-    let cell = vec2<i32>(floor(p));
-    let f = fract(p);
-    let s = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash(cell), hash(cell + vec2<i32>(1, 0)), s.x),
-        mix(hash(cell + vec2<i32>(0, 1)), hash(cell + vec2<i32>(1, 1)), s.x),
-        s.y,
-    );
-}
-
-fn fbm(p: vec2<f32>) -> f32 {
-    var value = 0.0;
-    var amplitude = 0.5;
-    var q = p;
-    for (var i = 0; i < 4; i++) {
-        value += amplitude * noise(q);
-        q = q * 2.03 + vec2<f32>(17.1, 9.2);
-        amplitude *= 0.5;
-    }
-    return value;
-}
-
 fn band(index: i32) -> f32 {
     let i = clamp(index, 0, 15);
     return u.bands[i / 4][i % 4];
 }
 
-// Soft drifting clouds of the two phase colours.
+// A soft round glow centred on `centre`.
+fn blob(p: vec2<f32>, centre: vec2<f32>, radius: f32) -> f32 {
+    let d = p - centre;
+    return exp(-dot(d, d) / (radius * radius));
+}
+
+// Aurora: three large glows of the two phase colours wandering slowly past
+// each other. Made only of smooth curves, so it cannot shimmer.
 fn aurora(p: vec2<f32>, t: f32, level: f32) -> vec3<f32> {
-    let bass = (band(0) + band(1) + band(2)) / 3.0;
-    let drift = vec2<f32>(t * 0.035, -t * 0.02);
-    let warp = vec2<f32>(fbm(p * 1.3 + drift), fbm(p * 1.3 - drift + 5.2));
-    let field = fbm(p * 1.1 + warp * (1.4 + bass * 0.8) + drift * 2.0);
-    let glow_a = smoothstep(0.35, 0.85, field) * (0.55 + level * 0.35);
-    let glow_b = smoothstep(0.30, 0.80, fbm(p * 0.9 - warp * 1.2 + 9.0)) * (0.40 + bass * 0.35);
-    return u.color_a.rgb * glow_a + u.color_b.rgb * glow_b;
+    let one = vec2<f32>(sin(t * 0.11) * 0.55, cos(t * 0.09) * 0.45 - 0.10);
+    let two = vec2<f32>(cos(t * 0.07 + 2.0) * 0.60, sin(t * 0.10 + 1.0) * 0.55 + 0.25);
+    let three = vec2<f32>(sin(t * 0.05 + 4.0) * 0.50, cos(t * 0.06 + 3.0) * 0.60 + 0.10);
+    let warm = blob(p, one, 0.80) * 0.44 + blob(p, three, 0.62) * 0.24;
+    let cool = blob(p, two, 0.85) * 0.42;
+    return (u.color_a.rgb * warm + u.color_b.rgb * cool) * (0.92 + level * 0.20);
 }
 
-// Thin rings just outside the clock, one per pair of bands.
-fn rings(p: vec2<f32>, t: f32) -> vec4<f32> {
-    let r = length(p);
+// Waves: three soft swells along the lower half, sliding past each other.
+fn waves(uv: vec2<f32>, t: f32, level: f32) -> vec3<f32> {
     var color = vec3<f32>(0.0);
-    var alpha = 0.0;
-    for (var i = 0; i < 5; i++) {
-        let energy = band(i * 3 + 1);
-        let radius = 0.815 + f32(i) * 0.038 + energy * 0.012 + sin(t * 0.5 + f32(i) * 1.7) * 0.003;
-        let width = 0.004 + energy * 0.010;
-        let line = smoothstep(width, 0.0, abs(r - radius)) * (0.16 + energy * 0.75);
-        color += mix(u.color_a.rgb, u.color_b.rgb, f32(i) / 4.0) * line;
-        alpha += line;
+    for (var i = 0; i < 3; i++) {
+        let n = f32(i);
+        let crest = 0.58 + n * 0.12
+            + sin(uv.x * (3.0 + n * 1.3) + t * (0.16 + n * 0.06) + n * 2.1) * (0.034 + level * 0.012)
+            + sin(uv.x * (7.0 + n) - t * 0.10 + n) * 0.010;
+        let body = smoothstep(crest - 0.006, crest + 0.006, uv.y);
+        color += mix(u.color_a.rgb, u.color_b.rgb, n / 2.0) * body * 0.17;
     }
-    return vec4<f32>(color, alpha);
+    return color;
 }
 
-// Bars standing around the clock like a circular equaliser.
-fn bars(p: vec2<f32>) -> vec4<f32> {
+// Ripples: wide soft rings easing outward from the clock.
+fn ripples(p: vec2<f32>, t: f32, level: f32) -> vec3<f32> {
     let r = length(p);
-    let turn = fract(atan2(p.x, -p.y) / 6.2831853 + 0.5);
-    // Mirror left and right so bass sits at the bottom and treble at the top.
-    let position = abs(turn * 2.0 - 1.0) * 15.99;
+    let wave = 0.5 + 0.5 * sin(r * 30.0 - t * 0.7);
+    let line = wave * wave * wave;
+    // Nothing inside the clock, and fading towards the corners.
+    let reach = smoothstep(0.50, 0.70, r) * exp(-r * 0.8);
+    let tint = mix(u.color_a.rgb, u.color_b.rgb, 0.5 + 0.5 * sin(r * 2.4 - t * 0.15));
+    return tint * line * reach * (0.55 + level * 0.30);
+}
+
+// Stars: a still night sky. Each star breathes slowly at its own pace.
+fn stars(pixel: vec2<f32>, t: f32) -> vec3<f32> {
+    let grid = 44.0;
+    let cell = vec2<i32>(floor(pixel / grid));
+    var light = 0.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let c = cell + vec2<i32>(dx, dy);
+            let seed = hash(c);
+            if seed > 0.55 {
+                continue;
+            }
+            let at = (vec2<f32>(c) + vec2<f32>(hash(c + vec2<i32>(71, 3)), hash(c + vec2<i32>(5, 97)))) * grid;
+            let size = 0.9 + hash(c + vec2<i32>(13, 41)) * 1.7;
+            let breath = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * (0.25 + seed * 0.9) + seed * 40.0));
+            let d = distance(pixel, at);
+            light += (smoothstep(size, 0.0, d) + exp(-d * d / (size * size * 9.0)) * 0.18) * breath;
+        }
+    }
+    return mix(u.color_a.rgb, vec3<f32>(1.0), 0.72) * light * 0.75;
+}
+
+// Bars: soft columns standing along the bottom of the window. They sway
+// gently on their own and rise with the sound, bass in the middle.
+fn skyline(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let columns = 28.0;
+    let column = floor(uv.x * columns);
+    let across = abs(fract(uv.x * columns) - 0.5);
+    let position = abs((column + 0.5) / columns * 2.0 - 1.0) * 15.99;
     let energy = band(i32(position));
-    let spoke = abs(fract(turn * 72.0) - 0.5);
-    let inner = 0.82;
-    let outer = inner + 0.018 + energy * 0.15;
-    let along = smoothstep(inner - 0.006, inner, r) * smoothstep(outer, outer - 0.012, r);
-    let across = smoothstep(0.34, 0.20, spoke);
-    let strength = along * across * (0.28 + energy * 0.7);
+    let sway = 0.5 + 0.30 * sin(column * 0.55 + t * 0.35) + 0.20 * sin(column * 1.3 - t * 0.22);
+    let height = 0.05 + sway * 0.12 + energy * 0.30;
+    let up = 1.0 - uv.y;
+    let body = smoothstep(height, height - 0.014, up) * smoothstep(0.40, 0.30, across);
+    // Brightest at the top of each column, fading down into the floor.
+    let shade = mix(0.30, 1.0, clamp(up / height, 0.0, 1.0));
     let tint = mix(u.color_a.rgb, u.color_b.rgb, position / 16.0);
-    return vec4<f32>(tint * strength, strength);
+    return tint * body * shade * (0.34 + energy * 0.40);
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -118,21 +133,31 @@ fn lay(base: vec3<f32>, glow: vec3<f32>) -> vec3<f32> {
     return base + glow;
 }
 
-// The whole-window backdrop: drifting colour, a vignette and film grain.
+// The whole-window backdrop. Every choice keeps a little of the wandering
+// colour and lays its own shapes over it; nothing moves quickly.
 @fragment
 fn fs_backdrop(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let pixel = position.xy - u.rect.xy;
     let uv = pixel / u.rect.zw;
     let p = (uv - vec2<f32>(0.5, 0.4)) * u.rect.zw / min(u.rect.z, u.rect.w * 0.72);
     let t = u.params.x;
+    let level = u.params.z;
 
-    var color = lay(u.background.rgb, aurora(p, t, u.params.z) * u.background.a);
+    let mode = i32(u.params.y);
+    var glow = aurora(p, t, level);
+    if mode == 1 {
+        glow = glow * 0.35 + ripples(p, t, level);
+    } else if mode == 2 {
+        glow = glow * 0.35 + skyline(uv, t);
+    } else if mode == 3 {
+        glow = glow * 0.40 + waves(uv, t, level);
+    } else if mode == 4 {
+        glow = glow * 0.45 + stars(pixel, t);
+    }
+    var color = lay(u.background.rgb, glow * u.background.a);
 
     let vignette = smoothstep(1.25, 0.25, length((uv - 0.5) * vec2<f32>(1.0, 1.15)));
-    color *= mix(0.80, 1.0, vignette);
-    let tick = i32(t * 24.0);
-    let grain = hash(vec2<i32>(pixel) + vec2<i32>(tick * 37, tick * 91)) - 0.5;
-    color += grain * 0.016;
+    color *= mix(0.84, 1.0, vignette);
 
     color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
     if u.extra.x > 0.5 {
@@ -141,28 +166,16 @@ fn fs_backdrop(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32>
     return vec4<f32>(color, 1.0);
 }
 
-// The square around the clock: rings or bars that move with the sound,
-// drawn over whatever is behind.
+// The square around the clock: a soft glow behind the digits that swells a
+// little with the sound, drawn over whatever is behind.
 @fragment
 fn fs_halo(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = (position.xy - u.rect.xy) / u.rect.zw;
     let p = (uv - 0.5) * 2.0;
-    let mode = i32(u.params.y);
-
-    var shape = vec4<f32>(0.0);
-    if mode == 1 {
-        shape = rings(p, u.params.x);
-    } else if mode == 2 {
-        shape = bars(p);
-    }
-    // A soft glow behind the digits that swells with the sound.
-    let glow = exp(-dot(p, p) * 3.0) * (0.05 + u.params.z * 0.22);
-    var color = shape.rgb + mix(u.color_a.rgb, u.color_b.rgb, 0.5) * glow;
-    var alpha = clamp(shape.a + glow, 0.0, 1.0);
+    var alpha = exp(-dot(p, p) * 3.0) * (0.06 + u.params.z * 0.16);
     // Fade to nothing at the edge of the square.
-    alpha *= smoothstep(1.0, 0.96, length(p));
-
-    color = clamp(color / max(alpha, 0.0001), vec3<f32>(0.0), vec3<f32>(1.0));
+    alpha *= smoothstep(1.0, 0.90, length(p));
+    var color = mix(u.color_a.rgb, u.color_b.rgb, 0.5);
     if u.extra.y > 0.5 {
         alpha *= 0.9;
     } else {

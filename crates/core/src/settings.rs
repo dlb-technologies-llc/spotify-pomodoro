@@ -178,20 +178,37 @@ impl AmbientSound {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Visual {
+    /// Large glows wandering slowly.
     #[default]
     Aurora,
-    Rings,
+    /// Swells along the lower half.
+    Waves,
+    /// Rings easing outward from the clock.
+    #[serde(alias = "rings")]
+    Ripples,
+    /// A still night sky.
+    Stars,
+    /// Columns along the bottom that rise with the sound.
     Bars,
     Off,
 }
 
 impl Visual {
-    pub const ALL: [Visual; 4] = [Visual::Aurora, Visual::Rings, Visual::Bars, Visual::Off];
+    pub const ALL: [Visual; 6] = [
+        Visual::Aurora,
+        Visual::Waves,
+        Visual::Ripples,
+        Visual::Stars,
+        Visual::Bars,
+        Visual::Off,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Visual::Aurora => "Aurora",
-            Visual::Rings => "Rings",
+            Visual::Waves => "Waves",
+            Visual::Ripples => "Ripples",
+            Visual::Stars => "Stars",
             Visual::Bars => "Bars",
             Visual::Off => "Off",
         }

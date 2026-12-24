@@ -122,7 +122,7 @@ impl App {
         Scene {
             visual: self.settings().visual,
             time: self.time(),
-            spectrum: self.levels.get(),
+            spectrum: self.spectrum,
             progress: self.engine.state().progress(),
             look: self.look(),
         }

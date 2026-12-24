@@ -187,6 +187,9 @@ pub mod motion {
     pub const DRIFT: f32 = 32.0;
     pub const DRIFT_REST: f32 = 1.6;
     pub const DRIFT_GAP: f32 = 48.0;
+    /// How long the background takes to follow a change in the sound, in
+    /// seconds. Longer is calmer.
+    pub const SOUND_EASE: f32 = 0.35;
     /// How long the volume control trusts the hand over what Spotify
     /// reports, in milliseconds.
     pub const VOLUME_HOLD_MS: u64 = 900;
