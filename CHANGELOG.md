@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The volume control and the fades on breaks always change Spotify's volume. While the app was playing a sound of its own, they could change that instead
 - Closing the window now keeps the app in the tray, as the setting says. It used to quit instead
 - The app no longer needs the Visual C++ runtime to be on the PC already
 
