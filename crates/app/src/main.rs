@@ -151,7 +151,6 @@ fn main() -> iced::Result {
         .font(include_bytes!("../assets/fonts/Fredoka-Medium.ttf").as_slice())
         .default_font(theme::REGULAR)
         .antialiasing(true)
-        .exit_on_close_request(false)
         .window(window::Settings {
             size: WINDOW_SIZE,
             min_size: Some(Size::new(
@@ -160,6 +159,8 @@ fn main() -> iced::Result {
             )),
             icon: window::icon::from_rgba(icon::rgba(icon_size), icon_size, icon_size).ok(),
             position,
+            // The app decides: closing hides it in the tray or shuts it down.
+            exit_on_close_request: false,
             ..window::Settings::default()
         })
         .run()

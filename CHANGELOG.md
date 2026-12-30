@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Closing the window now keeps the app in the tray, as the setting says. It used to quit instead
+
 ## [3.1.0] - 2026-12-24
 
 ### Changed
