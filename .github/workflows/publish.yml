@@ -58,4 +58,4 @@ jobs:
           # Installed copies look for updates in these files, so a release only
           # becomes visible once all of them are uploaded.
           dotnet vpk upload github --repoUrl "$repo" --token "$GH_TOKEN" --outputDir Releases \
-            --publish --tag "v$version" --releaseName "v$version" --targetCommitish "$GITHUB_SHA"
+            --publish --tag "v$version" --releaseName "$version" --targetCommitish "$GITHUB_SHA"
