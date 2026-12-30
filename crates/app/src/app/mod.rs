@@ -30,6 +30,7 @@ use crate::sound::Sound;
 use crate::theme::Look;
 use crate::tokens::{motion, size};
 use crate::tray::{Tray, TrayAction};
+use crate::updates::Updates;
 
 /// The size the window opens at.
 pub const WINDOW_SIZE: Size = Size::new(size::WINDOW.0, size::WINDOW.1);
@@ -104,6 +105,8 @@ pub enum Message {
     ToggleMini,
     DragWindow,
     Quit,
+    /// Close, put in the version that is waiting, and open again.
+    Update,
     Player(player::Command),
     OpenSpotify,
     Change(Change),
@@ -134,6 +137,9 @@ pub struct App {
     sound: Sound,
     levels: Levels,
     tray: Option<Tray>,
+    updates: Updates,
+    /// The new version the settings offer to put in.
+    new_version: Option<String>,
 
     status: player::Status,
     artwork: Option<image::Handle>,
@@ -227,6 +233,8 @@ impl App {
             sound: Sound::spawn(),
             levels,
             tray: None,
+            updates: Updates::watch(),
+            new_version: None,
             status: player::Status::default(),
             artwork: None,
             ambient: (AmbientSound::Off, 0.0),
@@ -519,6 +527,7 @@ impl App {
         match self.window {
             Some(id) => Task::batch([
                 window::set_mode(id, window::Mode::Windowed),
+                window::minimize(id, false),
                 window::gain_focus(id),
             ]),
             None => Task::none(),
@@ -552,12 +561,15 @@ impl App {
         }
     }
 
-    fn quit(&mut self) -> Task<Message> {
+    /// Closes the app. A new version that is waiting goes in afterwards, and
+    /// the app then opens again if `reopen` is set.
+    fn quit(&mut self, reopen: bool) -> Task<Message> {
         let _ = self.store.set(TIMER_KEY, &self.engine.snapshot());
         // Do not leave Spotify quiet after the app has gone.
         self.player
             .send(player::Command::Music(MusicCommand::Restore));
         std::thread::sleep(Duration::from_millis(50));
+        self.updates.install_after_exit(reopen);
         iced::exit()
     }
 
@@ -606,9 +618,22 @@ impl App {
                     let mini = self.set_mini(!self.mini);
                     Task::batch([show, mini])
                 }
-                TrayAction::Quit => self.quit(),
+                TrayAction::Quit => self.quit(false),
             });
         }
+        if crate::instance::called() {
+            tasks.push(self.show());
+        }
+
+        // A new version waits its turn: nothing is said during a session.
+        if self.engine.state().phase == Phase::Idle
+            && let Some(version) = self.updates.ready()
+            && self.new_version.as_ref() != Some(&version)
+        {
+            self.notify_user(format!("Version {version} is ready for next time."));
+            self.new_version = Some(version);
+        }
+
         let tooltip = self.title();
         if let Some(tray) = &mut self.tray {
             tray.set_tooltip(&tooltip);
@@ -662,7 +687,7 @@ impl App {
                     self.hidden = true;
                     window::set_mode(id, window::Mode::Hidden)
                 }
-                _ => self.quit(),
+                _ => self.quit(false),
             },
             Message::Key(key) => self.key(&key),
             Message::Start => {
@@ -686,7 +711,8 @@ impl App {
             }
             Message::ToggleMini => self.set_mini(!self.mini),
             Message::DragWindow => self.window.map_or_else(Task::none, window::drag),
-            Message::Quit => self.quit(),
+            Message::Quit => self.quit(false),
+            Message::Update => self.quit(true),
             Message::Player(command) => {
                 if let player::Command::SetVolume(volume) = command {
                     self.volume_hold = Some((volume, Instant::now()));
@@ -999,6 +1025,30 @@ mod tests {
         assert_eq!(app.engine.state().phase, Phase::Idle);
         assert!(!app.engine.state().running);
         assert_eq!(app.stats.completed_pomodoros, 1);
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_version_waits_until_the_session_is_over() {
+        let (mut app, dir) = app("update");
+        let _ = app.update(Message::Start);
+        app.updates.pretend("9.9.9");
+        let _ = app.update(Message::Tick);
+        assert!(app.notice.is_none());
+        assert_eq!(app.new_version, None);
+
+        let _ = app.update(Message::Stop);
+        let _ = app.update(Message::Tick);
+        assert!(app.notice.as_ref().unwrap().0.contains("9.9.9"));
+        assert_eq!(app.new_version.as_deref(), Some("9.9.9"));
+
+        // It is mentioned once, and the settings go on offering it.
+        app.notice = None;
+        let _ = app.update(Message::Tick);
+        assert!(app.notice.is_none());
+        let _ = app.update(Message::Go(Screen::Settings));
+        let _ = app.view();
         drop(app);
         let _ = std::fs::remove_dir_all(dir);
     }

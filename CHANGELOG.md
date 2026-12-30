@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-30
+
+### Added
+
+- An installer: it puts the app in the Start menu, needs no administrator rights, and can be removed from Windows' own settings. It replaces the loose `.exe`; history and settings carry over
+- The app keeps itself up to date. New versions download quietly and go in when the app is closed or next opened, never during a session. Settings has a button to restart into one straight away
+- The program has its own icon
+
+### Changed
+
+- Opening the app while it is already open, or in the tray, shows that window instead of starting a second copy
+
+### Fixed
+
+- The volume control and the fades on breaks always change Spotify's volume. While the app was playing a sound of its own, they could change that instead
+- Closing the window now keeps the app in the tray, as the setting says. It used to quit instead
+- The app no longer needs the Visual C++ runtime to be on the PC already
+
 ## [3.1.0] - 2026-12-24
 
 ### Changed

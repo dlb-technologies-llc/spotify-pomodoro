@@ -27,6 +27,19 @@ pub struct WindowsBackend {
     manager: SessionManager,
 }
 
+/// Whether an entry in the volume mixer belongs to Spotify, going by the name
+/// Windows gives it: `<device>|<path of the program>%b<more>`. The program has
+/// to be Spotify itself. This app plays sounds too, and has "spotify" both in
+/// its own name and in the folder it is installed in.
+fn is_spotify(entry: &str) -> bool {
+    entry
+        .split('|')
+        .nth(1)
+        .and_then(|program| program.split("%b").next())
+        .and_then(|path| path.rsplit('\\').next())
+        .is_some_and(|file| file.eq_ignore_ascii_case("spotify.exe"))
+}
+
 impl WindowsBackend {
     /// Must be created on the thread that will use it.
     pub fn new() -> Option<Self> {
@@ -65,9 +78,9 @@ impl WindowsBackend {
                 let Ok(identifier) = control.GetSessionInstanceIdentifier() else {
                     continue;
                 };
-                let name = identifier.to_string().unwrap_or_default().to_lowercase();
+                let name = identifier.to_string().unwrap_or_default();
                 windows::Win32::System::Com::CoTaskMemFree(Some(identifier.as_ptr().cast()));
-                if name.contains("spotify") {
+                if is_spotify(&name) {
                     return Ok(Some(control.cast()?));
                 }
             }
@@ -186,5 +199,33 @@ impl Backend for WindowsBackend {
         };
         // ShellExecute reports success with a value above 32.
         result.0 as usize > 32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_spotify;
+
+    #[test]
+    fn only_spotify_itself_counts_as_spotify_in_the_mixer() {
+        let entry = |path: &str| {
+            format!(
+                "{{0.0.0.00000000}}.{{262d233a-28a0-4e09-a9c1-30beb743ebf4}}|{path}%b{{00000000-0000-0000-0000-000000000000}}|1%b50336"
+            )
+        };
+        for spotify in [
+            r"\Device\HarddiskVolume5\Users\me\AppData\Roaming\Spotify\Spotify.exe",
+            r"\Device\HarddiskVolume5\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe",
+        ] {
+            assert!(is_spotify(&entry(spotify)), "{spotify}");
+        }
+        for other in [
+            r"\Device\HarddiskVolume5\Users\me\AppData\Local\SpotifyPomodoro\current\spotify-pomodoro.exe",
+            r"\Device\HarddiskVolume5\Users\me\AppData\Roaming\Spotify\SomethingElse.exe",
+            "#",
+        ] {
+            assert!(!is_spotify(&entry(other)), "{other}");
+        }
+        assert!(!is_spotify(""));
     }
 }

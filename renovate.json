@@ -31,6 +31,12 @@
 			"matchManagers": ["cargo"],
 			"matchUpdateTypes": ["minor", "patch"],
 			"excludePackageNames": ["iced", "windows"]
+		},
+		{
+			"description": "The library and the packaging tool must match, and the tool's own programs ship to everyone; upgrade them on purpose.",
+			"groupName": "velopack",
+			"matchPackageNames": ["velopack", "vpk"],
+			"dependencyDashboardApproval": true
 		}
 	]
 }

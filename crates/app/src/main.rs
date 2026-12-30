@@ -5,6 +5,7 @@
 
 mod app;
 mod icon;
+mod instance;
 mod levels;
 mod notify;
 mod player;
@@ -13,6 +14,7 @@ mod sound;
 mod theme;
 mod tokens;
 mod tray;
+mod updates;
 mod visual;
 
 use std::path::PathBuf;
@@ -29,8 +31,8 @@ Usage: spotify-pomodoro [options]
   --player <action>    Run one Spotify action and exit:
                        status, play, pause, next, previous,
                        volume <0-1>, open <link>, art <file>
-  --diagnose           Check Spotify control, sound, notifications
-                       and audio capture
+  --diagnose           Check Spotify control, sound, notifications,
+                       audio capture and updates
   --version            Print the version
   --help               Print this help";
 
@@ -61,6 +63,7 @@ fn choose_graphics_backend() {
 fn choose_graphics_backend() {}
 
 fn main() -> iced::Result {
+    let just_updated = updates::startup();
     choose_graphics_backend();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options::default();
@@ -96,6 +99,10 @@ fn main() -> iced::Result {
                     },
                     levels.get().level
                 );
+                match updates::check() {
+                    Ok(found) => println!("Updates: ok ({found})"),
+                    Err(reason) => println!("Updates: failed ({reason})"),
+                }
                 return Ok(());
             }
             ("--version", _) => {
@@ -141,6 +148,18 @@ fn main() -> iced::Result {
         index += 1;
     }
 
+    // Taking a picture of the window is not the app being opened.
+    if options.screenshot.is_none() {
+        if !instance::claim(options.data_dir.as_deref()) {
+            return Ok(());
+        }
+        // Straight after an update there is nothing left to put in, unless it
+        // failed, and then trying again would go round in circles.
+        if !just_updated {
+            updates::finish(&args);
+        }
+    }
+
     let icon_size = 64;
     iced::application(move || App::boot(&options), App::update, App::view)
         .title(App::title)
@@ -151,7 +170,6 @@ fn main() -> iced::Result {
         .font(include_bytes!("../assets/fonts/Fredoka-Medium.ttf").as_slice())
         .default_font(theme::REGULAR)
         .antialiasing(true)
-        .exit_on_close_request(false)
         .window(window::Settings {
             size: WINDOW_SIZE,
             min_size: Some(Size::new(
@@ -160,6 +178,8 @@ fn main() -> iced::Result {
             )),
             icon: window::icon::from_rgba(icon::rgba(icon_size), icon_size, icon_size).ok(),
             position,
+            // The app decides: closing hides it in the tray or shuts it down.
+            exit_on_close_request: false,
             ..window::Settings::default()
         })
         .run()

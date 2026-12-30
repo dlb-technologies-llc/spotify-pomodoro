@@ -1,0 +1,5 @@
+# Build the Microsoft C runtime in. Otherwise the app needs VCRUNTIME140.dll,
+# which a new PC does not have. The linker would then remark, once per file, on
+# the runtime coming without debug information; that is what 4099 is.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/ignore:4099"]
