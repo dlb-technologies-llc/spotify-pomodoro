@@ -19,6 +19,8 @@ cargo install cargo-xwin --locked
 cargo xwin build -p spotify-pomodoro --target x86_64-pc-windows-msvc
 ```
 
+The program's icon is added with `llvm-rc`. If yours has another name, set `RC_PATH` to it; without it the build still works and the `.exe` has no icon.
+
 Under WSL the result runs directly:
 
 ```bash
@@ -36,7 +38,7 @@ Two branches, two jobs:
 
 - **Work goes to `staging`.** Commit directly, or open a pull request into `staging` if you'd like a second look. Nothing runs automatically there.
 - **`main` is for publishing.** The only way in is a pull request from `staging`, merged with a merge commit so every commit is kept. Squash and rebase merging are turned off for the repository, and `main` does not accept direct pushes.
-- **Merging into `main` publishes.** The one workflow, `publish.yml`, runs when `main` changes: it builds the Windows `.exe`, tags `v<version>` and creates the GitHub release with notes from the changelog.
+- **Merging into `main` publishes.** The one workflow, `publish.yml`, runs when `main` changes: it builds the Windows app, packs it into an installer and update packages, tags `v<version>` and creates the GitHub release with notes from the changelog. Every installed copy then updates itself to it, so treat a merge as sending the new version to everyone.
 - **To cut a release:** on `staging`, bump `version` under `[workspace.package]` in `Cargo.toml` and date the entry in `CHANGELOG.md`. Run the checks below, since nothing runs them for you. Then open the pull request into `main` and merge it.
 
 ## Checks
@@ -68,6 +70,19 @@ spotify-pomodoro.exe --data-dir <scratch folder> --screen settings --screenshot 
 `--screen` takes `timer`, `builder`, `settings` or `stats`; add `--mini` for mini mode. Always pass a scratch `--data-dir` so your real history is not touched. The README screenshots in `assets/screenshots/` are made this way, with "Control Spotify" off so no cover art ends up in the repository.
 
 `spotify-pomodoro.exe --diagnose` checks Spotify control, sound output and audio capture on the machine it runs on.
+
+### Checking the installer and updates
+
+[Velopack](https://docs.velopack.io) makes the installer and does the updating. `scripts/package.sh` runs its `vpk` tool, which needs the .NET SDK (and, on Linux, `zstd`). The `velopack` crate and `vpk` (in `.config/dotnet-tools.json`) must be the same version.
+
+To try an update without publishing anything, pack a debug build twice as a separate test app, and point the installed one at the folder:
+
+```bash
+TEST=1 scripts/package.sh <debug .exe> 0.0.1 /path/to/packages   # keep a copy of this Setup.exe
+TEST=1 scripts/package.sh <debug .exe> 0.0.2 /path/to/packages
+```
+
+Install the first with `Setup.exe --silent`, which doesn't open the app, then run `%LOCALAPPDATA%\SpotifyPomodoroTest\current\spotify-pomodoro.exe` with a scratch `--data-dir` and `POMODORO_UPDATES` set to the packages folder. Only debug builds read that variable. Opening the test app any other way, such as from the Start menu, uses your real history. Remove it with `%LOCALAPPDATA%\SpotifyPomodoroTest\Update.exe uninstall --silent`.
 
 ## Code conventions
 
@@ -104,5 +119,7 @@ crates/app/src
   ring.rs       canvas drawing: progress ring, calendar, transport icons
   theme.rs      colours and widget styles
   tray.rs       tray icon and menu
+  instance.rs   one copy at a time: opening the app again shows the open one
+  updates.rs    finding, downloading and putting in new versions
   notify.rs     Windows notifications
 ```

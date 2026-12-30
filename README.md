@@ -25,7 +25,11 @@ Version 3 is a complete rewrite in Rust. Versions 1 and 2 were a self-hosted web
 
 Windows 10 or 11, 64-bit.
 
-Download `spotify-pomodoro-<version>-windows-x64.exe` from the [latest release](https://github.com/dlb-technologies-llc/spotify-pomodoro/releases/latest) and run it. There is no installer; put the file wherever you like. Windows may warn that the app is from an unknown publisher because the file is not signed.
+Download [SpotifyPomodoro-win-Setup.exe](https://github.com/dlb-technologies-llc/spotify-pomodoro/releases/latest/download/SpotifyPomodoro-win-Setup.exe) and run it. It installs just for you, without asking for administrator rights, adds the app to the Start menu, and opens it. Windows may warn that it is from an unknown publisher because the file is not signed.
+
+After that the app keeps itself up to date. It downloads a new version quietly and puts it in once you close the app, or the next time you open it; if you'd rather not wait, **Settings → The app** has a Restart button. It never interrupts a session.
+
+To remove the app, use **Settings → Apps** in Windows. Your history stays where it is; see [Your data](#your-data).
 
 To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md). Work happens on the `staging` branch; `main` is the latest release.
 
@@ -57,6 +61,8 @@ History and settings are kept in `%APPDATA%\dlb\Spotify Pomodoro\data\pomodoro.d
 
 **Settings → Your history** has two buttons. **Save a copy** writes everything to a JSON file. **Bring in a copy** reads one back; it only adds what is missing and never overwrites.
 
+The app has no telemetry. An installed copy asks GitHub for the list of releases when it opens and every few hours after that, to see whether there is a new version. That is the only thing it goes online for itself.
+
 ## Command line
 
 ```text
@@ -64,8 +70,8 @@ spotify-pomodoro [options]
 
   --mini               Start in mini mode
   --data-dir <dir>     Keep the database in this folder
-  --diagnose           Check Spotify control, sound, notifications
-                       and audio capture
+  --diagnose           Check Spotify control, sound, notifications,
+                       audio capture and updates
   --player <action>    Run one Spotify action and exit:
                        status, play, pause, next, previous,
                        volume <0-1>, open <link>, art <file>

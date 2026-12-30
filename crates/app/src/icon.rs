@@ -1,4 +1,5 @@
-//! The app icon, drawn in code so no image file is needed.
+//! The app icon, drawn in code. `assets/icon.ico` is the same drawing saved as
+//! a file, for the program itself and its installer.
 
 /// A square RGBA image of the icon: a rose disc inside a paler ring on a
 /// dark rounded tile.
@@ -38,4 +39,30 @@ pub fn rgba(size: u32) -> Vec<u8> {
         }
     }
     pixels
+}
+
+#[cfg(test)]
+mod tests {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
+    use image::{ExtendedColorType, ImageFormat};
+
+    /// After changing the drawing, run this with `UPDATE_ICON` set to where
+    /// the new file should go, and build again.
+    #[test]
+    fn the_icon_file_matches_the_drawing() {
+        if let Some(path) = std::env::var_os("UPDATE_ICON") {
+            let frames = [16, 20, 24, 32, 40, 48, 64, 256].map(|size| {
+                IcoFrame::as_png(&super::rgba(size), size, size, ExtendedColorType::Rgba8).unwrap()
+            });
+            IcoEncoder::new(std::fs::File::create(path).unwrap())
+                .encode_images(&frames)
+                .unwrap();
+        }
+        let saved = image::load(
+            std::io::Cursor::new(include_bytes!("../assets/icon.ico")),
+            ImageFormat::Ico,
+        );
+        // The largest size in the file is the one that is read back.
+        assert_eq!(saved.unwrap().into_rgba8().into_raw(), super::rgba(256));
+    }
 }

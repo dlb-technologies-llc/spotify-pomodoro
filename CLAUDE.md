@@ -5,7 +5,7 @@ A native desktop pomodoro timer in Rust (iced) that controls the local Spotify a
 ## Workflow
 
 - Work goes to `staging`: commit straight to it. A pull request into `staging` is also fine.
-- `main` is only for publishing. The only way in is a pull request from `staging`, merged with a merge commit (never squash or rebase). Merging it runs `publish.yml`, which builds and publishes the release. Don't open that pull request, bump the version or merge it unprompted.
+- `main` is only for publishing. The only way in is a pull request from `staging`, merged with a merge commit (never squash or rebase). Merging it runs `publish.yml`, which builds and publishes the release, and every installed copy updates itself to it. Don't open that pull request, bump the version or merge it unprompted.
 - Nothing runs automatically on `staging`; run the checks below yourself.
 - Use conventional commit subjects (`feat:`, `fix:`, `docs:`, `chore:`).
 - User-visible changes get a line in `CHANGELOG.md` under `[Unreleased]`.
@@ -48,7 +48,7 @@ The Windows backend controls whatever Spotify is really doing on this PC. Readin
 
 - `crates/core` has the rules and makes no operating-system calls. Actions return `Vec<Effect>`; the app carries them out. Put new behaviour there, with tests.
 - `crates/store` is the only place that touches SQLite. Nobody else uses the app yet, so backwards compatibility is not required.
-- `crates/app` is iced. Platform-specific code sits behind `player::Backend`; only `player/windows.rs`, `notify.rs` and the tray are Windows-specific.
+- `crates/app` is iced. Platform-specific code sits behind `player::Backend`; only `player/windows.rs`, `notify.rs`, `instance.rs` and the tray are Windows-specific.
 - Every settings field needs a serde default so older saved settings still load.
 - iced is pinned at 0.14 and its API changes between releases. Check the crate source in `~/.cargo/registry` before assuming an API exists.
 
@@ -68,4 +68,5 @@ The app is a cute, calm, friendly helper, not an accountability tool. No goal co
 - iced, not GPUI or Tauri: pure Rust, and it lets us run our own shaders for the visuals.
 - Control the local Spotify app; a Spotify login must stay optional. No librespot dependency.
 - No web UI and no server.
+- Velopack makes the installer and does the updates, from GitHub releases. The crate and `vpk` stay pinned to the same exact version. Never open an installed test copy without a scratch `--data-dir`; see "Checking the installer and updates" in `CONTRIBUTING.md`.
 - A Windows Widgets-board widget is out of scope; mini mode covers it.

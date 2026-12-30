@@ -1,7 +1,8 @@
 name: Publish
 
 # Runs only when main changes, which is only ever a release merged from
-# staging. Builds the Windows app and publishes it as a GitHub release.
+# staging. Builds the Windows app and publishes it as a GitHub release: the
+# installer, and the packages that installed copies update themselves from.
 # There are no checks here: run them locally before releasing (see
 # CONTRIBUTING.md).
 on:
@@ -44,10 +45,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | python -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'spotify-pomodoro'))")
-          if gh release view "v$version" >/dev/null 2>&1; then
+          if [ "$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
             echo "v$version already released"
             exit 0
           fi
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {found=1; next} found && /^## \[/ {exit} found {print}' CHANGELOG.md > notes.md
-          cp target/release/spotify-pomodoro.exe "spotify-pomodoro-$version-windows-x64.exe"
-          gh release create "v$version" "spotify-pomodoro-$version-windows-x64.exe" --target "$GITHUB_SHA" --title "v$version" --notes-file notes.md
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          dotnet tool restore
+          # The last release, if it has packages, to make a small update from.
+          dotnet vpk download github --repoUrl "$repo" --token "$GH_TOKEN" --outputDir Releases
+          scripts/package.sh target/release/spotify-pomodoro.exe "$version" "$PWD/Releases" "$PWD/notes.md"
+          # Installed copies look for updates in these files, so a release only
+          # becomes visible once all of them are uploaded.
+          dotnet vpk upload github --repoUrl "$repo" --token "$GH_TOKEN" --outputDir Releases \
+            --publish --tag "v$version" --releaseName "v$version" --targetCommitish "$GITHUB_SHA"

@@ -6,6 +6,7 @@ use iced::{Alignment, Element, Length, Padding};
 use pomodoro_core::settings::{
     AmbientSound, Appearance, BreakMusic, ChimeSound, Playlist, Shortcut, Visual,
 };
+use pomodoro_core::timer::Phase;
 
 use super::ui::{self, Kind};
 use super::{App, Change, Message};
@@ -222,22 +223,30 @@ impl App {
             ],
         );
 
-        let app = ui::group(
-            look,
-            "The app",
-            vec![
-                switch(
-                    "Stay in the tray when closed",
-                    settings.close_to_tray,
-                    Change::CloseToTray,
-                ),
+        let mut app_rows = vec![
+            switch(
+                "Stay in the tray when closed",
+                settings.close_to_tray,
+                Change::CloseToTray,
+            ),
+            ui::line(
+                look,
+                "Close the app completely",
+                ui::push(look, "Quit", Kind::Quiet).on_press(Message::Quit),
+            ),
+        ];
+        // Restarting would end a session, so this is only offered between them.
+        if self.new_version.is_some() && self.engine.state().phase == Phase::Idle {
+            app_rows.insert(
+                0,
                 ui::line(
                     look,
-                    "Close the app completely",
-                    ui::push(look, "Quit", Kind::Quiet).on_press(Message::Quit),
+                    "A new version is ready",
+                    ui::push(look, "Restart", Kind::Quiet).on_press(Message::Update),
                 ),
-            ],
-        );
+            );
+        }
+        let app = ui::group(look, "The app", app_rows);
 
         // Each shortcut shows its key; press the key's button, then the new key.
         let keys = ui::group(
