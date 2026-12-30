@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-30
+
 ### Added
 
 - An installer: it puts the app in the Start menu, needs no administrator rights, and can be removed from Windows' own settings. It replaces the loose `.exe`; history and settings carry over
